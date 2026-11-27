@@ -1,6 +1,25 @@
 # Changelog
 
-## 0.2.0 — 2026-10-21
+## 0.2.0 — 2026-11-27
+
+First tagged release (`v0.2.0`), made from `AIPE-Labs/AIPE-Electrical-Design`. The refactor below
+was merged on 2026-10-21; the items in *Release preparation* were added before tagging. No model
+equation or existing output key changed in the release preparation.
+
+### Release preparation (2026-11-27)
+
+- Repository moved to the `AIPE-Labs` organisation; links in `pyproject.toml`, `aipe.yaml` and the
+  docs updated.
+- `AGENTS.md`: entry point for agents (commands, input keys, output shapes, exit status).
+- `aipe-electrical dab-sps sweep` and `json_io.sps_sweep`: the design-space sweep, declared as a
+  capability in `aipe.yaml`, was reachable from Python only.
+- CLI: a phase-shift flag (`--power`, `--phi-deg`, `--phi-rad`) now replaces the phase-shift key of
+  the `--input` file instead of failing with "give exactly one of".
+- Reviewed against an independent numerical integration of the inductor voltage (200 random
+  operating points, both power-flow directions): RMS current within 0.05 % and power within 0.01 %
+  of P_max, limited by the step size of the check. The check is not part of the test suite.
+
+### Refactor (merged 2026-10-21)
 
 Refactor of the repository (formerly *AIPE-Design-Agent*, distribution `pea` 0.1.0) into the
 installable package `aipe_electrical` (distribution `aipe-electrical`).
@@ -80,7 +99,7 @@ the legacy tests `test_calculator.py`, `test_optimizer.py`, `test_orchestration.
 
 ### Tests
 
-116 tests for `aipe_electrical`, all passing on Python 3.10 (CI: 3.10, 3.11, 3.12). The 10 kW benchmark
+119 tests for `aipe_electrical`, all passing locally on Python 3.13 (CI: 3.10, 3.11, 3.12). The 10 kW benchmark
 (800 V -> 400 V, `N_p/N_s = 2`, 100 kHz, 35 uH) reproduces phi = 22.5 deg, P_max = 22 857 W,
 I_rms = 13.6775 A, I_peak = 14.2857 A.
 

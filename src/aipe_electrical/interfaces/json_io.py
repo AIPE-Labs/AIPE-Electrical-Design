@@ -13,6 +13,7 @@ from typing import Any
 
 from aipe_electrical.analysis import dcdc, losses
 from aipe_electrical.converters import dab_sps
+from aipe_electrical.optimisation import dab_sps_sweep
 
 __all__ = [
     "DCDC_TOPOLOGIES",
@@ -21,6 +22,7 @@ __all__ = [
     "dcdc_design",
     "design_sps",
     "sps_operating_point_from_dict",
+    "sps_sweep",
     "sps_waveform",
 ]
 
@@ -133,6 +135,63 @@ def sps_waveform(payload: Mapping[str, Any]) -> dict:
     result = dab_sps.sample_waveforms(op, samples_per_period=int(samples), origin=origin)
     result["phase_shift_source"] = source
     result["phi_rad"] = op.phi_rad
+    return result
+
+
+def _number_list(payload: Mapping[str, Any], key: str) -> list[float]:
+    if key not in payload:
+        raise ValueError(f"missing required key '{key}'")
+    values = payload[key]
+    if isinstance(values, (int, float)) and not isinstance(values, bool):
+        values = [values]
+    if not isinstance(values, (list, tuple)) or not values:
+        raise ValueError(f"'{key}' must be a non-empty list of numbers")
+    return [_number({key: value}, key) for value in values]
+
+
+def sps_sweep(payload: Mapping[str, Any]) -> dict:
+    """Lossless SPS design-space sweep (screening only) for a signed ``power_W``.
+
+    Keys: ``v1_V``, ``v2_V``, ``power_W``, lists ``f_sw_Hz``, ``turns_ratio_np_ns`` and
+    ``l_series_total_H`` (a single number is accepted as a one-element list), optional
+    ``require_zvs_current_direction`` (false) and ``pareto_objectives`` (list of names from
+    :data:`aipe_electrical.optimisation.dab_sps_sweep.OBJECTIVES`; when given, ``pareto_front``
+    holds the non-dominated points).
+    """
+    require = payload.get("require_zvs_current_direction", False)
+    if not isinstance(require, bool):
+        raise ValueError("'require_zvs_current_direction' must be true or false")
+    frequencies = _number_list(payload, "f_sw_Hz")
+    ratios = _number_list(payload, "turns_ratio_np_ns")
+    inductances = _number_list(payload, "l_series_total_H")
+    points = dab_sps_sweep.sweep_sps_designs(
+        v1=_number(payload, "v1_V"),
+        v2=_number(payload, "v2_V"),
+        p=_number(payload, "power_W"),
+        switching_frequencies=frequencies,
+        turns_ratios_np_ns=ratios,
+        series_inductances=inductances,
+        require_zvs_current_direction=require,
+    )
+    result: dict[str, Any] = {
+        "model": dab_sps.MODEL_ID,
+        "combinations_evaluated": len(frequencies) * len(ratios) * len(inductances),
+        "points_returned": len(points),
+        "points": [point.to_dict() for point in points],
+        "assumptions": [
+            "Lossless SPS model only: losses, magnetics, thermal behaviour and cost are not modelled.",
+            "Combinations whose |power| exceeds the SPS maximum are skipped"
+            + (", as are points failing a ZVS current-direction condition." if require else "."),
+        ],
+    }
+    objectives = payload.get("pareto_objectives")
+    if objectives is not None:
+        if not isinstance(objectives, (list, tuple)) or not all(isinstance(name, str) for name in objectives):
+            raise ValueError("'pareto_objectives' must be a list of objective names")
+        result["pareto_objectives"] = list(objectives)
+        result["pareto_front"] = [
+            point.to_dict() for point in dab_sps_sweep.pareto_sps_designs(points, tuple(objectives))
+        ]
     return result
 
 
