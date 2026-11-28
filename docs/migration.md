@@ -1,8 +1,8 @@
 # Migration: PEA (`pea.*`) to `aipe_electrical` (v0.2.0)
 
-**Archival tag:** `legacy-pea-v0.1` = commit `614ecd5` (upstream `main` before this refactor). It holds
+**Last legacy revision:** commit `614ecd5` (`main` before this refactor; there is no archival tag). It holds
 the complete legacy repository; recover any removed file with
-`git show legacy-pea-v0.1:<path>` (for example `git show legacy-pea-v0.1:pea/tools/calculator.py`).
+`git show 614ecd5:<path>` (for example `git show 614ecd5:pea/tools/calculator.py`).
 
 **Installation side by side:** `pip install -e .` installs only the `aipe_electrical` import package
 (distribution `aipe-electrical`, no runtime dependencies). No `pea` distribution is produced, so an
@@ -78,4 +78,4 @@ mapping (for example `pea.thermal.cooling.compare_cooling_options` → `aipe_the
 `pea.thermal.heatsink_optimisation.run_stage_a` → `aipe_thermal.screening.run_stage_a`,
 `pea.thermal._sibling.load_heatsink_model()` → `import aipe_thermal.heatsink`) is documented by
 AIPE-Thermal-Design. The last revision of this repository that still contained `pea/thermal` is the
-tag `legacy-pea-v0.1`.
+commit `614ecd5`.
