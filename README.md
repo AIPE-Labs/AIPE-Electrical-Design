@@ -9,7 +9,7 @@
 - ZVS reported only as a necessary current-direction condition carrying an evidence label, never as "ZVS confirmed".
 - CCM sizing for buck, boost, inverting buck-boost, SEPIC and Cuk; first-order hard-switched buck losses; exact waveform metrics.
 - Generic Pareto helpers and an SPS design-space sweep (lossless screening; no loss, magnetic or thermal model).
-- JSON in/out helpers and the `aipe-electrical` command line; standard library only.
+- JSON in/out helpers and the `aipe-electrical` command line (JSON output, documented keys and exit status); standard library only.
 
 ## Installation
 
@@ -23,6 +23,7 @@ python -m pytest
 ```bash
 aipe-electrical dab-sps design --v1 800 --v2 400 --power 10000 --f-sw 100e3 --phi-deg 22.5
 aipe-electrical dab-sps analyse --input examples/dab-10kw-sps.json
+aipe-electrical dab-sps sweep --v1 800 --v2 400 --power 10000 --f-sw 50e3,100e3 --turns-ratio-np-ns 2 --l-series-total 25e-6,35e-6,50e-6
 aipe-electrical dcdc buck --v-in 12 --v-out 5 --i-out 2 --f-sw 100e3
 ```
 
@@ -39,14 +40,16 @@ dab_sps.analyse(op)      # JSON-ready report with SI units and ZVS current-direc
 
 ## Project Information
 
-- Version: 0.2.0 (from `pyproject.toml`)
+- Version: 0.2.0 (`aipe_electrical.__version__`)
 - Status: Alpha
 - Developer: Fulong Li
 - Organisation: Spirit Connect / AIPE Labs
+- Repository: https://github.com/AIPE-Labs/AIPE-Electrical-Design
 - License: MIT (`LICENSE`)
 
 ## Documentation
 
+- [AGENTS.md](AGENTS.md) — entry point for AI agents and scripts: every command, its input keys, output shape and exit status
 - [docs/models.md](docs/models.md) — SPS derivation, sign conventions, ZVS condition, limits, CCM and loss formulas
 - [docs/migration.md](docs/migration.md) — `pea.*` to `aipe_electrical` mapping, removed modules, archival tag
 - [CHANGELOG.md](CHANGELOG.md) — release notes and the 0.2.0 version justification

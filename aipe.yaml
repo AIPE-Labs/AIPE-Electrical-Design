@@ -10,7 +10,7 @@ description: >-
   application is archived at Git tag legacy-pea-v0.1.
 status: experimental
 maturity: prototype
-repository: https://github.com/FulongLi/AIPE-Electrical-Design
+repository: https://github.com/AIPE-Labs/AIPE-Electrical-Design
 license: MIT
 capabilities: [dab-sps-analysis, dab-sps-design-sweep, dcdc-ccm-sizing, buck-loss-first-order]
 inputs:
@@ -73,4 +73,4 @@ validation:
       Mapping of results into Core engineering state is performed by the AIPE-Workflows adapter; this
       package emits unit-tagged quantities, not engineering-state documents.
     - Thermal models formerly under pea.thermal are provided by AIPE-Thermal-Design (aipe_thermal), not by this package.
-documentation: [README.md, docs/models.md, docs/migration.md, CHANGELOG.md]
+documentation: [README.md, AGENTS.md, docs/models.md, docs/migration.md, CHANGELOG.md]
