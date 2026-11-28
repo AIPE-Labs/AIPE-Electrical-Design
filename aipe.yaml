@@ -7,7 +7,7 @@ description: >-
   Analytical electrical design models with explicit SI units and sign conventions - lossless
   single-phase-shift dual-active-bridge analysis, CCM DC-DC sizing and first-order buck losses -
   packaged as aipe_electrical. Formerly the AIPE Design Agent (id aipe.design-agent); the legacy PEA
-  application is archived at Git tag legacy-pea-v0.1.
+  application was retired in v0.2.0 (last revision: commit 614ecd5).
 status: experimental
 maturity: prototype
 repository: https://github.com/AIPE-Labs/AIPE-Electrical-Design

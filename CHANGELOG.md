@@ -19,6 +19,11 @@ equation or existing output key changed in the release preparation.
   operating points, both power-flow directions): RMS current within 0.05 % and power within 0.01 %
   of P_max, limited by the step size of the check. The check is not part of the test suite.
 
+### After the release
+
+- Documentation only: the statements that the legacy PEA application is archived at a tag `legacy-pea-v0.1` were
+  removed. That tag was never created; the legacy code is the commit `614ecd5` in the history.
+
 ### Refactor (merged 2026-10-21)
 
 Refactor of the repository (formerly *AIPE-Design-Agent*, distribution `pea` 0.1.0) into the
@@ -29,8 +34,8 @@ installable package `aipe_electrical` (distribution `aipe-electrical`).
 the legacy `pea` application is no longer shipped. The version stays below 1.0 because the models
 are idealised analytical references without measured validation (status: Alpha).
 
-**Archive:** the complete pre-refactor repository (upstream `main` = `614ecd5`) is tagged
-`legacy-pea-v0.1`. Everything listed under *Removed* can be recovered from that tag.
+**Archive:** the complete pre-refactor repository (upstream `main` = `614ecd5`) is
+not tagged; it stays in the Git history. Everything listed under *Removed* can be read from that commit.
 
 ### Added
 
@@ -72,7 +77,7 @@ are idealised analytical references without measured validation (status: Alpha).
 - CCM buck-boost ripple is defined relative to the inductor current `I_out/(1-D)` (the legacy code
   used the input current); all `analysis` functions take SI inputs and return unrounded values.
 
-### Removed (archived at `legacy-pea-v0.1`)
+### Removed (last present in commit `614ecd5`)
 
 LangChain agent (`pea/agent`, `pea/tools/langchain_tools.py`), knowledge/RAG (`pea/knowledge`,
 `data/raw`, `scripts/extract_pdf.py`, `.env.example`), Streamlit `app.py` and `.streamlit/`,
@@ -105,4 +110,4 @@ I_rms = 13.6775 A, I_peak = 14.2857 A.
 
 ## 0.1.0
 
-Legacy "PEA" Power Electronics AI Agent application (see tag `legacy-pea-v0.1`).
+Legacy "PEA" Power Electronics AI Agent application (last revision: commit `614ecd5`; never tagged).
