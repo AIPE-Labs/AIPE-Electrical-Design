@@ -23,7 +23,7 @@ Python 3.10 or newer; the package itself has no runtime dependencies.
 | Pareto helpers and SPS sweep | `src/aipe_electrical/optimisation/`, `tests/test_pareto.py`, `tests/test_dab_sps_sweep.py` |
 | JSON interface and CLI | `src/aipe_electrical/interfaces/`, `tests/test_json_io.py`, `tests/test_cli.py`, `examples/`, `AGENTS.md` (keep in step with the CLI) |
 | Derivations and conventions | `docs/models.md` |
-| Legacy mapping | `docs/migration.md` (legacy code: commit `614ecd5`) |
+| Legacy mapping | `docs/migration.md` (legacy code: commit `e19baaf`) |
 
 ## Rules for changes
 
