@@ -22,7 +22,11 @@ equation or existing output key changed in the release preparation.
 ### After the release
 
 - Documentation only: the statements that the legacy PEA application is archived at a tag `legacy-pea-v0.1` were
-  removed. That tag was never created; the legacy code is the commit `614ecd5` in the history.
+  removed. That tag was never created; the legacy code is the commit `e19baaf` in the history.
+- History rewritten on 2026-11-28 to remove third-party material that the legacy application had carried (text
+  extracted from a textbook, vendor SPICE model files, and knowledge-base entries derived from the textbook). No file
+  of the current tree changed, but every commit hash did: the legacy revision formerly cited as `614ecd5` is now
+  `e19baaf`, and `v0.2.0` was re-published on the rewritten history.
 
 ### Refactor (merged 2026-10-21)
 
@@ -34,7 +38,7 @@ installable package `aipe_electrical` (distribution `aipe-electrical`).
 the legacy `pea` application is no longer shipped. The version stays below 1.0 because the models
 are idealised analytical references without measured validation (status: Alpha).
 
-**Archive:** the complete pre-refactor repository (upstream `main` = `614ecd5`) is
+**Archive:** the complete pre-refactor repository (upstream `main` = `e19baaf`) is
 not tagged; it stays in the Git history. Everything listed under *Removed* can be read from that commit.
 
 ### Added
@@ -77,7 +81,7 @@ not tagged; it stays in the Git history. Everything listed under *Removed* can b
 - CCM buck-boost ripple is defined relative to the inductor current `I_out/(1-D)` (the legacy code
   used the input current); all `analysis` functions take SI inputs and return unrounded values.
 
-### Removed (last present in commit `614ecd5`)
+### Removed (last present in commit `e19baaf`)
 
 LangChain agent (`pea/agent`, `pea/tools/langchain_tools.py`), knowledge/RAG (`pea/knowledge`,
 `data/raw`, `scripts/extract_pdf.py`, `.env.example`), Streamlit `app.py` and `.streamlit/`,
@@ -110,4 +114,4 @@ I_rms = 13.6775 A, I_peak = 14.2857 A.
 
 ## 0.1.0
 
-Legacy "PEA" Power Electronics AI Agent application (last revision: commit `614ecd5`; never tagged).
+Legacy "PEA" Power Electronics AI Agent application (last revision: commit `e19baaf`; never tagged).

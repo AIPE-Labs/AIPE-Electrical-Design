@@ -1,6 +1,6 @@
 # AIPE — Electrical Design
 
-`aipe_electrical` is the analytical electrical-design library of the AIPE (AI for Power Engineering) ecosystem. It provides the exact lossless single-phase-shift (SPS) model of the dual active bridge that AIPE-Workflows uses for the 10 kW DAB case, continuous-conduction sizing formulas for basic DC-DC stages and a first-order buck loss estimate, all with explicit SI units and sign conventions. The former experimental "PEA" application (LangChain agent, RAG knowledge base, Streamlit, static and desktop UIs, component and magnetics tables, orchestration prototype) was retired in v0.2.0 (its last revision is commit `614ecd5` in this repository's history); its thermal module now lives in AIPE-Thermal-Design (`aipe_thermal`).
+`aipe_electrical` is the analytical electrical-design library of the AIPE (AI for Power Engineering) ecosystem. It provides the exact lossless single-phase-shift (SPS) model of the dual active bridge that AIPE-Workflows uses for the 10 kW DAB case, continuous-conduction sizing formulas for basic DC-DC stages and a first-order buck loss estimate, all with explicit SI units and sign conventions. The former experimental "PEA" application (LangChain agent, RAG knowledge base, Streamlit, static and desktop UIs, component and magnetics tables, orchestration prototype) was retired in v0.2.0 (its last revision is commit `e19baaf` in this repository's history); its thermal module now lives in AIPE-Thermal-Design (`aipe_thermal`).
 
 ## Features
 
