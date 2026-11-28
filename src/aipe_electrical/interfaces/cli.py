@@ -4,7 +4,13 @@ Examples::
 
     aipe-electrical dab-sps design --v1 800 --v2 400 --power 10000 --f-sw 100e3 --phi-deg 22.5
     aipe-electrical dab-sps analyse --input examples/dab-10kw-sps.json --output analysis.json
+    aipe-electrical dab-sps sweep --v1 800 --v2 400 --power 10000 --f-sw 50e3,100e3 \\
+        --turns-ratio-np-ns 2 --l-series-total 25e-6,35e-6,50e-6 --pareto i_rms_primary,abs_phase_shift
     aipe-electrical dcdc buck --v-in 12 --v-out 5 --i-out 2 --f-sw 100e3
+
+Exit status: 0 on success (JSON result on stdout or in ``--output``), 1 when the inputs are
+rejected by a model (``error: ...`` on stderr), 2 for command-line usage errors (argparse).
+The input keys and output shapes are documented in ``AGENTS.md``.
 """
 
 from __future__ import annotations
@@ -17,6 +23,7 @@ from typing import Any
 
 from aipe_electrical import __version__
 from aipe_electrical.interfaces import json_io
+from aipe_electrical.optimisation.dab_sps_sweep import OBJECTIVES
 
 __all__ = ["build_parser", "main"]
 
@@ -32,6 +39,11 @@ _SPS_PHASE = [
     ("--phi-deg", "phi_deg", "phase shift, degrees (positive: port 1 -> port 2)"),
     ("--phi-rad", "phi_rad", "phase shift, radians"),
     ("--power", "power_W", "signed power, W (the phase shift is solved for it)"),
+]
+_SPS_SWEEP_LISTS = [
+    ("--f-sw", "f_sw_Hz", "switching frequencies, Hz, comma-separated"),
+    ("--turns-ratio-np-ns", "turns_ratio_np_ns", "turns ratios N_p/N_s, comma-separated"),
+    ("--l-series-total", "l_series_total_H", "total primary-referred series inductances, H, comma-separated"),
 ]
 _DCDC = [
     ("--v-in", "v_in_V", "input voltage, V"),
@@ -67,6 +79,13 @@ _BUCK_LOSSES = [
     ("--t-fall", "t_fall_s", "voltage/current overlap fall time, s"),
     ("--ripple-current-pp", "ripple_current_pp_A", "peak-to-peak inductor ripple, A (default 0)"),
 ]
+
+
+def _float_list(text: str) -> list[float]:
+    try:
+        return [float(item) for item in text.split(",") if item.strip()]
+    except ValueError as exc:
+        raise argparse.ArgumentTypeError(f"expected comma-separated numbers, got {text!r}") from exc
 
 
 def _add_io(parser: argparse.ArgumentParser) -> None:
@@ -105,6 +124,29 @@ def build_parser() -> argparse.ArgumentParser:
         "--origin", choices=["rising_edge", "centre"], default=None, help="time origin (default rising_edge)"
     )
 
+    sweep = sps_cmd.add_parser(
+        "sweep", help="lossless design-space sweep over frequency, turns ratio and series inductance (screening)"
+    )
+    _add_io(sweep)
+    _add_flags(sweep, [f for f in _SPS_CIRCUIT if f[1] in ("v1_V", "v2_V")] + [_SPS_PHASE[2]])
+    for flag, key, help_text in _SPS_SWEEP_LISTS:
+        sweep.add_argument(flag, dest=key, type=_float_list, default=None, help=help_text)
+    sweep.add_argument(
+        "--require-zvs-current-direction",
+        dest="require_zvs_current_direction",
+        action="store_const",
+        const=True,
+        default=None,
+        help="keep only points meeting both bridges' ZVS current-direction conditions",
+    )
+    sweep.add_argument(
+        "--pareto",
+        dest="pareto_objectives",
+        type=lambda text: [name.strip() for name in text.split(",") if name.strip()],
+        default=None,
+        help=f"comma-separated objectives for a Pareto front; choose from {', '.join(sorted(OBJECTIVES))}",
+    )
+
     dc = commands.add_parser("dcdc", help="continuous-conduction-mode sizing of basic DC-DC converters")
     dc.add_argument("topology", choices=list(json_io.DCDC_TOPOLOGIES))
     _add_io(dc)
@@ -116,13 +158,22 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
-def _payload(args: argparse.Namespace, keys: list[str]) -> dict[str, Any]:
+def _payload(args: argparse.Namespace, keys: list[str], exclusive: tuple[str, ...] = ()) -> dict[str, Any]:
+    """Merge the ``--input`` document with the flags; flags win.
+
+    ``exclusive`` names keys of which the models accept only one (the phase-shift sources): when
+    any of them is given as a flag, the others are dropped from the file's values so that a flag
+    really overrides the file.
+    """
     payload: dict[str, Any] = {}
     if getattr(args, "input", None) is not None:
         loaded = json.loads(Path(args.input).read_text(encoding="utf-8"))
         if not isinstance(loaded, dict):
             raise ValueError("the --input JSON document must be an object")
         payload.update(loaded)
+    if any(getattr(args, key, None) is not None for key in exclusive):
+        for key in exclusive:
+            payload.pop(key, None)
     for key in keys:
         value = getattr(args, key, None)
         if value is not None:
@@ -134,10 +185,12 @@ def _run(args: argparse.Namespace) -> dict:
     if args.command == "dab-sps":
         keys = [key for _, key, _ in _SPS_CIRCUIT + _SPS_PHASE]
         if args.sps_command == "analyse":
-            return json_io.analyse_sps(_payload(args, keys))
+            return json_io.analyse_sps(_payload(args, keys, json_io.SPS_PHASE_KEYS))
         if args.sps_command == "design":
-            return json_io.design_sps(_payload(args, keys))
-        payload = _payload(args, keys + ["samples_per_period", "origin"])
+            return json_io.design_sps(_payload(args, keys, ("phi_rad", "phi_deg")))
+        if args.sps_command == "sweep":
+            return json_io.sps_sweep(_payload(args, keys + ["require_zvs_current_direction", "pareto_objectives"]))
+        payload = _payload(args, keys + ["samples_per_period", "origin"], json_io.SPS_PHASE_KEYS)
         return json_io.sps_waveform(payload)
     if args.command == "dcdc":
         return json_io.dcdc_design(args.topology, _payload(args, [key for _, key, _ in _DCDC]))

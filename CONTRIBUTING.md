@@ -21,7 +21,7 @@ Python 3.10 or newer; the package itself has no runtime dependencies.
 | Lossless SPS dual-active-bridge model | `src/aipe_electrical/converters/dab_sps.py`, `tests/test_dab_sps.py` |
 | Waveform metrics, CCM sizing, first-order losses | `src/aipe_electrical/analysis/`, `tests/test_waveforms.py`, `tests/test_dcdc.py`, `tests/test_losses.py` |
 | Pareto helpers and SPS sweep | `src/aipe_electrical/optimisation/`, `tests/test_pareto.py`, `tests/test_dab_sps_sweep.py` |
-| JSON interface and CLI | `src/aipe_electrical/interfaces/`, `tests/test_json_io.py`, `tests/test_cli.py`, `examples/` |
+| JSON interface and CLI | `src/aipe_electrical/interfaces/`, `tests/test_json_io.py`, `tests/test_cli.py`, `examples/`, `AGENTS.md` (keep in step with the CLI) |
 | Derivations and conventions | `docs/models.md` |
 | Legacy mapping | `docs/migration.md`, tag `legacy-pea-v0.1` |
 

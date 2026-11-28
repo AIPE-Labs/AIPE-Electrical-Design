@@ -53,7 +53,7 @@ Unchanged calls: `m.analyse(op)`, `m.current_at(op, 0.0, origin="centre")`, `m.s
 `derived["series_current_rms_primary"]["value"]`, `derived["series_current_peak_primary"]["value"]`,
 `derived["dc_current_port1"]["value"]`, `derived["dc_current_port2"]["value"]`, `analysis["inputs"]`,
 `analysis["assumptions"]`, `analysis["model"]`. Evidence `source.locator` becomes
-`src/aipe_electrical/converters/dab_sps.py` in repository `FulongLi/AIPE-Electrical-Design`.
+`src/aipe_electrical/converters/dab_sps.py` in repository `AIPE-Labs/AIPE-Electrical-Design`.
 
 ## 3. Removed modules and where the responsibility now lives
 
