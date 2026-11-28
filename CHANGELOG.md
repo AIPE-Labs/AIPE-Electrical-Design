@@ -34,7 +34,7 @@ installable package `aipe_electrical` (distribution `aipe-electrical`).
 the legacy `pea` application is no longer shipped. The version stays below 1.0 because the models
 are idealised analytical references without measured validation (status: Alpha).
 
-**Archive:** the complete pre-refactor repository (upstream `main` = `614ecd5`) is tagged
+**Archive:** the complete pre-refactor repository (upstream `main` = `614ecd5`) is
 not tagged; it stays in the Git history. Everything listed under *Removed* can be read from that commit.
 
 ### Added
