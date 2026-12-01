@@ -12,7 +12,7 @@ import math
 
 import pytest
 
-from aipe_electrical.converters import dab_sps as m
+from aipe_electrical.topologies.dab import sps as m
 
 NOMINAL = dict(v1=800.0, v2=400.0, turns_ratio_np_ns=2.0, f_sw=100e3, l_series_total=35e-6, phi_rad=math.radians(22.5))
 I_PEAK_NOMINAL = 100 / 7  # (V1 + V2') t_phi / (2 L) with t_phi = T/16 -> 14.2857 A

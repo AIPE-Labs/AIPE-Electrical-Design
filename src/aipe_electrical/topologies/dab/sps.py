@@ -52,7 +52,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from aipe_electrical.analysis.waveforms import piecewise_linear_mean, piecewise_linear_peak, piecewise_linear_rms
+from aipe_electrical.waveforms.piecewise import piecewise_linear_mean, piecewise_linear_peak, piecewise_linear_rms
 
 __all__ = [
     "MODEL_ID",
@@ -77,6 +77,7 @@ __all__ = [
     "power_flow_direction",
     "power_from_waveform",
     "sample_waveforms",
+    "series_current_breakpoints",
     "series_inductance_for_power",
     "switching_currents",
     "total_series_inductance_primary",
@@ -349,23 +350,34 @@ def _v_ab(op: SpsOperatingPoint, t: float) -> float:
     return op.v1 if (t % T) < T / 2 else -op.v1
 
 
-def breakpoints(op: SpsOperatingPoint) -> list[tuple[float, float]]:
-    """Exact piecewise-linear series current over one period, rising-edge origin.
+def series_current_breakpoints(
+    v1: float, v2_primary_referred: float, f_sw: float, l_series_total: float, phi_rad: float
+) -> list[tuple[float, float]]:
+    """Exact piecewise-linear series current over one period, rising-edge origin, from raw quantities.
 
-    Returns ``[(t0, i0), (t1, i1), ...]`` with ``t0 = 0`` and the last point at
-    ``t = T``; the current is linear between consecutive points.
+    The single derivation of the lossless SPS series current in this package: :func:`breakpoints`
+    and the control plant (:mod:`aipe_electrical.topologies.dab.plant`) both call it. Unlike
+    :class:`SpsOperatingPoint` it accepts ``v2_primary_referred = 0`` (a discharged port 2 during
+    start-up), for which the current is a pure triangle driven by ``v_ab``.
     """
-    T = op.period
+    v1 = _positive("v1", v1)
+    v2r = _non_negative("v2_primary_referred", v2_primary_referred)
+    f_sw = _positive("f_sw", f_sw)
+    inductance = _positive("l_series_total", l_series_total)
+    phi_rad = _phase_shift(phi_rad)
+    T = 1.0 / f_sw
     half = T / 2
-    inner = op.t_phi % half  # secondary switching instant inside the first half period
+    t_phi = phi_rad / (2 * math.pi) * T
+    inner = t_phi % half  # secondary switching instant inside the first half period
     bounds = sorted({0.0, inner, half})
     segments: list[tuple[float, float, float]] = []
     for lo, hi in zip(bounds[:-1], bounds[1:], strict=True):
         if hi - lo <= 0:
             continue
         mid = (lo + hi) / 2
-        slope = (_v_ab(op, mid) - _v_cd_referred(op, mid)) / op.l_series_total
-        segments.append((lo, hi, slope))
+        v_ab = v1 if (mid % T) < half else -v1
+        v_cd = v2r if ((mid - t_phi) % T) < half else -v2r
+        segments.append((lo, hi, (v_ab - v_cd) / inductance))
     delta_half = sum(slope * (hi - lo) for lo, hi, slope in segments)
     i0 = -delta_half / 2  # half-wave antisymmetry: i(T/2) = -i(0)
     points = [(0.0, i0)]
@@ -377,6 +389,15 @@ def breakpoints(op: SpsOperatingPoint) -> list[tuple[float, float]]:
         current -= slope * (hi - lo)
         points.append((hi + half, current))
     return points
+
+
+def breakpoints(op: SpsOperatingPoint) -> list[tuple[float, float]]:
+    """Exact piecewise-linear series current over one period, rising-edge origin.
+
+    Returns ``[(t0, i0), (t1, i1), ...]`` with ``t0 = 0`` and the last point at
+    ``t = T``; the current is linear between consecutive points.
+    """
+    return series_current_breakpoints(op.v1, op.v2_primary_referred, op.f_sw, op.l_series_total, op.phi_rad)
 
 
 def current_at(op: SpsOperatingPoint, t: float, origin: Origin = "rising_edge") -> float:

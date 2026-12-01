@@ -1,46 +1,89 @@
 # AIPE — Electrical Design
 
-`aipe_electrical` is the analytical electrical-design library of the AIPE (AI for Power Engineering) ecosystem. It provides the exact lossless single-phase-shift (SPS) model of the dual active bridge that AIPE-Workflows uses for the 10 kW DAB case, continuous-conduction sizing formulas for basic DC-DC stages and a first-order buck loss estimate, all with explicit SI units and sign conventions. The former experimental "PEA" application (LangChain agent, RAG knowledge base, Streamlit, static and desktop UIs, component and magnetics tables, orchestration prototype) was retired in v0.2.0 (its last revision is commit `e19baaf` in this repository's history); its thermal module now lives in AIPE-Thermal-Design (`aipe_thermal`).
+`aipe_electrical` is the circuit-level design library of the AIPE (AI for Power Engineering) ecosystem. Everything it knows about one converter topology sits in one unit: the analytical model, the switching-circuit simulation executed with ngspice, the control design, and a test that compares the analytical with the simulated results. Today there is one such unit, the dual active bridge (DAB) with single-phase-shift (SPS) modulation, worked out for the AIPE 10 kW case (800 V to 400 V, 100 kHz). The package also has continuous-conduction sizing formulas for basic DC-DC stages and a first-order buck loss estimate.
+
+The simulation and control code came from AIPE-Simulation-Skills 0.2.1 in v0.3.0 ([CHANGELOG.md](CHANGELOG.md) has the old-to-new mapping). The former experimental "PEA" application was retired in v0.2.0 (last revision: commit `e19baaf` in this repository's history); its thermal module lives in AIPE-Thermal-Design (`aipe_thermal`).
 
 ## Features
 
-- Lossless SPS DAB analysis: power, maximum power, phase shift or total series inductance for a target power, exact piecewise-linear series current (RMS, peak, value at any instant), switching-instant currents, power-flow direction and sampled waveforms.
-- Explicit semantics: turns ratio `N_p/N_s` versus `N_s/N_p`, total primary-referred series inductance composed from external and leakage parts, phase shift in radians with degree helpers, `|phi| <= 90 deg` enforced.
-- ZVS reported only as a necessary current-direction condition carrying an evidence label, never as "ZVS confirmed".
-- CCM sizing for buck, boost, inverting buck-boost, SEPIC and Cuk; first-order hard-switched buck losses; exact waveform metrics.
-- Generic Pareto helpers and an SPS design-space sweep (lossless screening; no loss, magnetic or thermal model).
-- JSON in/out helpers and the `aipe-electrical` command line (JSON output, documented keys and exit status); standard library only.
+- **Analytical SPS model of the DAB** (standard library only): power, maximum power, phase shift or total series inductance for a target power, the exact piecewise-linear series current (RMS, peak, value at any instant), switching-instant currents, power-flow direction, sampled waveforms, and a lossless design-space sweep with Pareto screening.
+- **Executed switching simulation**: a typed circuit specification, SPS gate timing and an ngspice netlist generator for an ideal model (Level 1) and a behavioural non-ideal model (Level 2: dead time, output capacitance, body diode, leakage, DC-link parasitics); a runner that stores netlist, solver log, raw data, an HDF5 waveform dataset and an engineering summary with hashes, and that says so when a run failed or is not a periodic steady state.
+- **Control design**: discrete SPS modulator (limits, slew, timer quantisation, dead time), cycle-averaged plant, PI and 2P2Z compensators with z-plane margins, closed-loop host simulation with protection (nominal, fault and input-sag scenarios).
+- **Cross-check**: the analytical model against the executed simulation, quantity by quantity, at stated tolerances (`aipe-electrical dab-sim crosscheck`, `tests/test_dab_crosscheck.py`). At the 10 kW point the port powers agree within 0.04 % and the series-current RMS within 0.01 %; the secondary switching current is 14 % higher in the simulation because the analytical model has no magnetising current ([docs/validation.md](docs/validation.md)).
+- Generic parts outside the topology unit: ngspice location, qualification, runner and raw-file reader; waveform metrics, dataset and steady-state detection; discrete controllers; Pareto helpers.
+- CCM sizing for buck, boost, inverting buck-boost, SEPIC and Cuk; first-order hard-switched buck losses.
+- Explicit semantics: SI units, turns ratio `N_p/N_s`, total primary-referred series inductance, phase shift sign (`phi > 0`: port 1 to port 2). ZVS is reported only as a necessary current-direction condition, never as "ZVS confirmed".
+- JSON in/out helpers and the `aipe-electrical` command line.
+
+## What the models do not cover
+
+- One topology (DAB) and one modulation scheme (SPS). Extended, dual and triple phase shift are not modelled.
+- The analytical model is a lossless idealisation: no dead time, no losses, no magnetising current, stiff DC ports. Its ZVS statement is a current-direction condition; there is no charge-based ZVS check (output capacitance, dead time and magnetising current are not in it).
+- The simulation has dead time, output capacitance and losses only in the behavioural Level 2 model, with datasheet-sourced or assumed parameters. No manufacturer SPICE model is executed or bundled, and there is no comparison with another simulator or with a measurement.
+- The control baseline runs on a lossless cycle-averaged plant on the host. No firmware was built; loop margins are model margins.
+- No magnetics, thermal or cost model: the design-space sweep screens the electrical operating point only.
 
 ## Installation
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]"             # analytical models and their commands: standard library only
+pip install -e ".[dev,sim,plot]"    # plus simulation, waveform analysis, control design (numpy, h5py, PyYAML, matplotlib)
+sudo apt-get install ngspice        # the solver, for executed simulations (Windows: set AIPE_NGSPICE or AIPE_TOOLS_DIR)
 python -m pytest
 ```
+
+Without the `sim` extra the simulation and control tests are not collected; without ngspice the solver tests are skipped. CI installs both and fails if any test is skipped.
 
 ## Usage
 
 ```bash
-aipe-electrical dab-sps design --v1 800 --v2 400 --power 10000 --f-sw 100e3 --phi-deg 22.5
 aipe-electrical dab-sps analyse --input examples/dab-10kw-sps.json
+aipe-electrical dab-sps design --v1 800 --v2 400 --power 10000 --f-sw 100e3 --phi-deg 22.5
 aipe-electrical dab-sps sweep --v1 800 --v2 400 --power 10000 --f-sw 50e3,100e3 --turns-ratio-np-ns 2 --l-series-total 25e-6,35e-6,50e-6
 aipe-electrical dcdc buck --v-in 12 --v-out 5 --i-out 2 --f-sw 100e3
+
+aipe-electrical ngspice doctor                                   # is ngspice installed and numerically sound?
+aipe-electrical dab-sim run --analytic-start --out runs/dab-l1   # execute the 10 kW Level 1 circuit
+aipe-electrical dab-sim crosscheck --out runs/crosscheck         # analytical against simulated, with differences
+aipe-electrical dab-control design                               # loop coefficients and margins
 ```
 
 ```python
 import math
-from aipe_electrical.converters import dab_sps
+from aipe_electrical.topologies.dab import sps
 
-op = dab_sps.SpsOperatingPoint(v1=800, v2=400, turns_ratio_np_ns=2, f_sw=100e3,
-                               l_series_total=35e-6, phi_rad=math.radians(22.5))
-dab_sps.power(op)        # 10000.0 W (port 1 -> port 2)
-dab_sps.current_rms(op)  # 13.6775 A
-dab_sps.analyse(op)      # JSON-ready report with SI units and ZVS current-direction conditions
+op = sps.SpsOperatingPoint(v1=800, v2=400, turns_ratio_np_ns=2, f_sw=100e3,
+                           l_series_total=35e-6, phi_rad=math.radians(22.5))
+sps.power(op)        # 10000.0 W (port 1 -> port 2)
+sps.current_rms(op)  # 13.6775 A
+sps.analyse(op)      # JSON-ready report with SI units and ZVS current-direction conditions
+
+from aipe_electrical.topologies.dab.crosscheck import crosscheck_operating_point
+report = crosscheck_operating_point(out_dir="runs/crosscheck")   # needs the sim extra and ngspice
 ```
+
+## Layout
+
+```
+src/aipe_electrical/
+  topologies/dab/   sps, sweep                       analytical model, design sweep
+                    spec, gating, netlist, run       switching circuit for ngspice
+                    waveform_analysis                summary of an executed run
+                    modulator, plant, control_baseline   control
+                    crosscheck                       analytical against simulated
+  ngspice/          locate, runner, rawfile          generic
+  waveforms/        piecewise, metrics, dataset, steady_state, plots
+  control/          controllers, ztf
+  analysis/         dcdc, losses
+  optimisation/     pareto
+  interfaces/       cli, sim_cli, json_io
+```
+
+A second topology is one more sub-package under `topologies/` with the same parts and its own cross-check test.
 
 ## Project Information
 
-- Version: 0.2.0 (`aipe_electrical.__version__`)
+- Version: 0.3.0 (`aipe_electrical.__version__`)
 - Status: Alpha
 - Developer: Fulong Li
 - Organisation: Spirit Connect / AIPE Labs
@@ -51,7 +94,11 @@ dab_sps.analyse(op)      # JSON-ready report with SI units and ZVS current-direc
 
 - [AGENTS.md](AGENTS.md) — entry point for AI agents and scripts: every command, its input keys, output shape and exit status
 - [docs/models.md](docs/models.md) — SPS derivation, sign conventions, ZVS condition, limits, CCM and loss formulas
-- [docs/migration.md](docs/migration.md) — `pea.*` to `aipe_electrical` mapping, removed modules, archival tag
-- [CHANGELOG.md](CHANGELOG.md) — release notes and the 0.2.0 version justification
-- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup and pull-request expectations
+- [docs/dab-simulation-models.md](docs/dab-simulation-models.md) — the Level 1 and Level 2 ngspice models and the numerical lessons behind them
+- [docs/dab-control.md](docs/dab-control.md) — digital SPS control baseline: modulator, plant, loops, protection
+- [docs/waveform-dataset.md](docs/waveform-dataset.md) — the `waveforms.h5` format other packages read
+- [docs/validation.md](docs/validation.md) — what was executed, with the measured analytical-versus-simulated differences
+- [docs/migration.md](docs/migration.md) — `pea.*` to `aipe_electrical` mapping (v0.2.0) and where the v0.3.0 mapping is
+- [CHANGELOG.md](CHANGELOG.md) — release notes, including the mapping from `aipe_simulation` to `aipe_electrical`
+- [CONTRIBUTING.md](CONTRIBUTING.md) — development setup, how to add a topology, how a release is made
 - [aipe.yaml](aipe.yaml) — AIPE capability manifest (`aipe.electrical-design`)

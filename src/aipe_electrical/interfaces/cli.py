@@ -11,6 +11,10 @@ Examples::
 Exit status: 0 on success (JSON result on stdout or in ``--output``), 1 when the inputs are
 rejected by a model (``error: ...`` on stderr), 2 for command-line usage errors (argparse).
 The input keys and output shapes are documented in ``AGENTS.md``.
+
+The ``ngspice``, ``dab-sim`` and ``dab-control`` commands (executed switching simulation and
+control design, see :mod:`aipe_electrical.interfaces.sim_cli`) need the ``sim`` extra and have
+their own outputs and exit codes, also documented in ``AGENTS.md``.
 """
 
 from __future__ import annotations
@@ -22,8 +26,8 @@ from pathlib import Path
 from typing import Any
 
 from aipe_electrical import __version__
-from aipe_electrical.interfaces import json_io
-from aipe_electrical.optimisation.dab_sps_sweep import OBJECTIVES
+from aipe_electrical.interfaces import json_io, sim_cli
+from aipe_electrical.topologies.dab.sweep import OBJECTIVES
 
 __all__ = ["build_parser", "main"]
 
@@ -155,6 +159,8 @@ def build_parser() -> argparse.ArgumentParser:
     buck = commands.add_parser("buck-losses", help="first-order hard-switched buck loss estimate")
     _add_io(buck)
     _add_flags(buck, _BUCK_LOSSES)
+
+    sim_cli.add_commands(commands)
     return parser
 
 
@@ -200,6 +206,8 @@ def _run(args: argparse.Namespace) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if hasattr(args, "sim_func"):
+        return sim_cli.run(args)
     try:
         result = _run(args)
     except (ValueError, OSError, json.JSONDecodeError) as exc:

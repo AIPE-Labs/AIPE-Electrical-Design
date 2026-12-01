@@ -2,7 +2,7 @@
 
 For a required power the sweep evaluates every combination of switching frequency,
 turns ratio ``N_p/N_s`` and total primary-referred series inductance with the exact
-lossless model of :mod:`aipe_electrical.converters.dab_sps`: the phase shift that
+lossless model of :mod:`aipe_electrical.topologies.dab.sps`: the phase shift that
 delivers the power, the resulting RMS/peak series currents, the SPS power headroom
 and the ZVS current-direction conditions. Combinations whose power exceeds the SPS
 maximum are infeasible and skipped.
@@ -18,8 +18,8 @@ import math
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 
-from aipe_electrical.converters import dab_sps
 from aipe_electrical.optimisation.pareto import Sense, pareto_front
+from aipe_electrical.topologies.dab import sps as dab_sps
 
 __all__ = ["OBJECTIVES", "SpsSweepPoint", "pareto_sps_designs", "sweep_sps_designs"]
 
