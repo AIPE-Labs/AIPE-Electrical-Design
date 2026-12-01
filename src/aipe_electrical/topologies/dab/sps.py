@@ -13,8 +13,18 @@ Appl. 27(1), 1991)
 * ``L`` (``l_series_total``) is the TOTAL series inductance referred to the
   primary: external inductor(s) plus transformer leakage, secondary-side parts
   multiplied by ``n^2``. Use :func:`total_series_inductance_primary` to build it.
-* Switches are ideal (no dead time, no conduction or switching loss), the DC
-  ports are stiff and the magnetising current is neglected.
+* Switches are ideal (no dead time, no conduction or switching loss) and the DC
+  ports are stiff.
+* The magnetising current is neglected unless ``l_magnetising`` is given. That
+  optional magnetising inductance ``L_m`` (primary referred) is placed across
+  the transformer primary, on the transformer side of the whole series
+  inductance (the netlist generator of this package places it there; it is the
+  T-model with all leakage on the primary side). It then sees the stiff square
+  wave ``V2'`` and carries a triangular current of peak ``V2' T / (4 L_m)`` that
+  crosses zero at the centre of each ``v_cd`` half-cycle. The series-inductor
+  current ``i_L``, the power and the primary-bridge quantities do not change;
+  the transformer and secondary currents become ``i_s = n (i_L - i_m)``. With
+  secondary-side leakage the placement is an approximation.
 
 Closed forms::
 
@@ -30,7 +40,9 @@ Sign conventions
 * ``phi > 0``: the secondary lags, power flows from port 1 to port 2 (``P > 0``);
   ``phi < 0`` reverses the flow (``P < 0``). See :func:`power_flow_direction`.
 * ``i_L`` is the series-inductor current flowing from bridge-1 node ``a`` towards
-  the transformer primary; the secondary current is ``i_s = n i_L``.
+  the transformer primary; the secondary current is ``i_s = n i_L``, or
+  ``n (i_L - i_m)`` with a magnetising inductance (``i_m`` flows from the
+  transformer primary terminal to node ``b``).
 * Time origin ``"rising_edge"``: ``t = 0`` at the ``-V1 -> +V1`` transition of
   ``v_ab``. ``"centre"``: ``t = 0`` at the centre of the positive ``v_ab``
   half-cycle (convention of the AIPE ngspice DAB generator).
@@ -52,7 +64,7 @@ import math
 from dataclasses import dataclass, replace
 from typing import Literal
 
-from aipe_electrical.analysis.waveforms import piecewise_linear_mean, piecewise_linear_peak, piecewise_linear_rms
+from aipe_electrical.waveforms.piecewise import piecewise_linear_mean, piecewise_linear_peak, piecewise_linear_rms
 
 __all__ = [
     "MODEL_ID",
@@ -70,6 +82,8 @@ __all__ = [
     "current_rms",
     "design_for_power",
     "matched_turns_ratio_np_ns",
+    "magnetising_current_at",
+    "magnetising_current_peak",
     "max_power",
     "phase_shift_for_power",
     "phase_shift_limits",
@@ -77,6 +91,10 @@ __all__ = [
     "power_flow_direction",
     "power_from_waveform",
     "sample_waveforms",
+    "secondary_current_breakpoints",
+    "secondary_current_peak",
+    "secondary_current_rms",
+    "series_current_breakpoints",
     "series_inductance_for_power",
     "switching_currents",
     "total_series_inductance_primary",
@@ -189,6 +207,8 @@ class SpsOperatingPoint:
     f_sw : switching frequency (Hz).
     l_series_total : total primary-referred series inductance (H), external plus leakage.
     phi_rad : signed phase shift (rad) of the secondary bridge relative to the primary, ``|phi| <= pi/2``.
+    l_magnetising : optional magnetising inductance (H), primary referred, across the transformer primary on
+        the transformer side of the series inductance. ``None`` (default) neglects the magnetising current.
     """
 
     v1: float
@@ -197,11 +217,14 @@ class SpsOperatingPoint:
     f_sw: float
     l_series_total: float
     phi_rad: float
+    l_magnetising: float | None = None
 
     def __post_init__(self) -> None:
         for name in ("v1", "v2", "turns_ratio_np_ns", "f_sw", "l_series_total"):
             object.__setattr__(self, name, _positive(name, getattr(self, name)))
         object.__setattr__(self, "phi_rad", _phase_shift(self.phi_rad))
+        if self.l_magnetising is not None:
+            object.__setattr__(self, "l_magnetising", _positive("l_magnetising", self.l_magnetising))
 
     @classmethod
     def from_degrees(
@@ -213,11 +236,11 @@ class SpsOperatingPoint:
         f_sw: float,
         l_series_total: float,
         phi_deg: float,
+        l_magnetising: float | None = None,
     ) -> SpsOperatingPoint:
         """Construct from a phase shift given in degrees."""
-        return cls(
-            v1, v2, turns_ratio_np_ns, f_sw, l_series_total, math.radians(_finite_number("phi_deg", phi_deg, "degrees"))
-        )
+        phi_rad = math.radians(_finite_number("phi_deg", phi_deg, "degrees"))
+        return cls(v1, v2, turns_ratio_np_ns, f_sw, l_series_total, phi_rad, l_magnetising)
 
     def with_phase_shift(self, phi_rad: float) -> SpsOperatingPoint:
         """Same circuit at another signed phase shift (rad)."""
@@ -349,23 +372,34 @@ def _v_ab(op: SpsOperatingPoint, t: float) -> float:
     return op.v1 if (t % T) < T / 2 else -op.v1
 
 
-def breakpoints(op: SpsOperatingPoint) -> list[tuple[float, float]]:
-    """Exact piecewise-linear series current over one period, rising-edge origin.
+def series_current_breakpoints(
+    v1: float, v2_primary_referred: float, f_sw: float, l_series_total: float, phi_rad: float
+) -> list[tuple[float, float]]:
+    """Exact piecewise-linear series current over one period, rising-edge origin, from raw quantities.
 
-    Returns ``[(t0, i0), (t1, i1), ...]`` with ``t0 = 0`` and the last point at
-    ``t = T``; the current is linear between consecutive points.
+    The single derivation of the lossless SPS series current in this package: :func:`breakpoints`
+    and the control plant (:mod:`aipe_electrical.topologies.dab.plant`) both call it. Unlike
+    :class:`SpsOperatingPoint` it accepts ``v2_primary_referred = 0`` (a discharged port 2 during
+    start-up), for which the current is a pure triangle driven by ``v_ab``.
     """
-    T = op.period
+    v1 = _positive("v1", v1)
+    v2r = _non_negative("v2_primary_referred", v2_primary_referred)
+    f_sw = _positive("f_sw", f_sw)
+    inductance = _positive("l_series_total", l_series_total)
+    phi_rad = _phase_shift(phi_rad)
+    T = 1.0 / f_sw
     half = T / 2
-    inner = op.t_phi % half  # secondary switching instant inside the first half period
+    t_phi = phi_rad / (2 * math.pi) * T
+    inner = t_phi % half  # secondary switching instant inside the first half period
     bounds = sorted({0.0, inner, half})
     segments: list[tuple[float, float, float]] = []
     for lo, hi in zip(bounds[:-1], bounds[1:], strict=True):
         if hi - lo <= 0:
             continue
         mid = (lo + hi) / 2
-        slope = (_v_ab(op, mid) - _v_cd_referred(op, mid)) / op.l_series_total
-        segments.append((lo, hi, slope))
+        v_ab = v1 if (mid % T) < half else -v1
+        v_cd = v2r if ((mid - t_phi) % T) < half else -v2r
+        segments.append((lo, hi, (v_ab - v_cd) / inductance))
     delta_half = sum(slope * (hi - lo) for lo, hi, slope in segments)
     i0 = -delta_half / 2  # half-wave antisymmetry: i(T/2) = -i(0)
     points = [(0.0, i0)]
@@ -377,6 +411,15 @@ def breakpoints(op: SpsOperatingPoint) -> list[tuple[float, float]]:
         current -= slope * (hi - lo)
         points.append((hi + half, current))
     return points
+
+
+def breakpoints(op: SpsOperatingPoint) -> list[tuple[float, float]]:
+    """Exact piecewise-linear series current over one period, rising-edge origin.
+
+    Returns ``[(t0, i0), (t1, i1), ...]`` with ``t0 = 0`` and the last point at
+    ``t = T``; the current is linear between consecutive points.
+    """
+    return series_current_breakpoints(op.v1, op.v2_primary_referred, op.f_sw, op.l_series_total, op.phi_rad)
 
 
 def current_at(op: SpsOperatingPoint, t: float, origin: Origin = "rising_edge") -> float:
@@ -406,6 +449,54 @@ def current_peak(op: SpsOperatingPoint) -> float:
     return piecewise_linear_peak(breakpoints(op))
 
 
+# ------------------------------------------------- magnetising and secondary current
+
+
+def magnetising_current_peak(op: SpsOperatingPoint) -> float:
+    """Peak of the triangular magnetising current, primary referred: ``V2' T / (4 L_m)`` (A); 0 without ``L_m``."""
+    if op.l_magnetising is None:
+        return 0.0
+    return op.v2_primary_referred * op.period / (4 * op.l_magnetising)
+
+
+def magnetising_current_at(op: SpsOperatingPoint, t: float, origin: Origin = "rising_edge") -> float:
+    """Magnetising current (A, primary referred) at time ``t``; 0 without ``L_m``.
+
+    ``L_m`` sees ``V2'`` while ``v_cd`` is positive, so ``i_m`` rises from ``-I_m,pk`` at the rising edge of
+    ``v_cd`` (``t = t_phi``) to ``+I_m,pk`` half a period later and falls back: a zero-mean triangle.
+    """
+    if origin not in ("rising_edge", "centre"):
+        raise ValueError("origin must be 'rising_edge' or 'centre'")
+    peak = magnetising_current_peak(op)
+    if peak == 0.0:
+        return 0.0
+    T = op.period
+    if origin == "centre":
+        t = t + T / 4
+    x = ((t - op.t_phi) % T) / (T / 2)  # 0..2 over one period, 0 at the rising edge of v_cd
+    return peak * (2 * x - 1) if x <= 1 else peak * (3 - 2 * x)
+
+
+def secondary_current_breakpoints(op: SpsOperatingPoint) -> list[tuple[float, float]]:
+    """Exact piecewise-linear secondary current ``i_s = n (i_L - i_m)`` over one period, rising-edge origin.
+
+    ``i_m`` changes slope only at the edges of ``v_cd``, which are breakpoints of ``i_L`` already, so the
+    two waveforms share their breakpoints. Without ``L_m`` this is ``n`` times :func:`breakpoints`.
+    """
+    n = op.turns_ratio_np_ns
+    return [(t, n * (i - magnetising_current_at(op, t))) for t, i in breakpoints(op)]
+
+
+def secondary_current_rms(op: SpsOperatingPoint) -> float:
+    """Exact RMS of the secondary current (A, secondary side), including the magnetising current if ``L_m`` is set."""
+    return piecewise_linear_rms(secondary_current_breakpoints(op))
+
+
+def secondary_current_peak(op: SpsOperatingPoint) -> float:
+    """Exact peak magnitude of the secondary current (A, secondary side)."""
+    return piecewise_linear_peak(secondary_current_breakpoints(op))
+
+
 def power_from_waveform(op: SpsOperatingPoint) -> float:
     """Average of ``v_ab * i_L`` over one period (W); equals :func:`power` and serves as a self-check."""
     half = op.period / 2
@@ -422,10 +513,11 @@ class SwitchingCurrents:
     """Series current at the two bridge switching instants and the ZVS current-direction conditions.
 
     ``primary_switching_current``: ``i_L`` at the rising edge of ``v_ab`` (A, primary side).
-    ``secondary_switching_current_primary_referred``: ``i_L`` at the rising edge of ``v_cd`` (A, primary side).
-    ``secondary_switching_current``: ``n i_L`` at the rising edge of ``v_cd`` (A, secondary side).
+    ``secondary_switching_current_primary_referred``: transformer current ``i_L - i_m`` at the rising edge of
+    ``v_cd`` (A, primary side); ``i_L`` itself when no magnetising inductance is given.
+    ``secondary_switching_current``: ``i_s = n (i_L - i_m)`` at the rising edge of ``v_cd`` (A, secondary side).
     ``primary_zvs_current_direction_ok``: ``i_L < 0`` at the primary edge (current into node ``a``).
-    ``secondary_zvs_current_direction_ok``: ``n i_L > 0`` at the secondary edge (current into node ``c``).
+    ``secondary_zvs_current_direction_ok``: ``i_s > 0`` at the secondary edge (current into node ``c``).
     ``evidence``: label stating that these are necessary conditions, not a ZVS confirmation.
     """
 
@@ -452,12 +544,13 @@ def switching_currents(op: SpsOperatingPoint) -> SwitchingCurrents:
 
     The primary bridge switches at the rising edge of ``v_ab`` (``t = 0``); zero-voltage
     turn-on of the incoming primary devices requires ``i_L(0) < 0`` (current into node ``a``).
-    The secondary bridge switches at ``t = t_phi``; its incoming devices need ``n i_L(t_phi) > 0``.
+    The secondary bridge switches at ``t = t_phi``; its incoming devices need ``i_s(t_phi) > 0``, where
+    ``i_s = n (i_L - i_m)`` and ``i_m(t_phi) = -I_m,pk``: a magnetising inductance adds ``n I_m,pk`` there.
     Both rules hold for either power-flow direction. They are necessary current-direction
     conditions of the lossless model, not a complete charge-based ZVS analysis.
     """
     i_pri = current_at(op, 0.0)
-    i_sec = current_at(op, op.t_phi)
+    i_sec = current_at(op, op.t_phi) - magnetising_current_at(op, op.t_phi)
     return SwitchingCurrents(
         primary_switching_current=i_pri,
         secondary_switching_current_primary_referred=i_sec,
@@ -473,7 +566,9 @@ class ZvsCurrentDirectionLimits:
 
     For ``d <= 1`` the primary bridge always meets its condition and the secondary needs
     ``|phi| > pi (1 - d) / 2``; for ``d >= 1`` the roles swap and the primary needs
-    ``|phi| > pi (1 - 1/d) / 2``. Valid for both power-flow directions.
+    ``|phi| > pi (1 - 1/d) / 2``. Valid for both power-flow directions. These classical limits are those
+    of the model without magnetising current; a magnetising inductance lowers the secondary limit, which
+    :func:`switching_currents` reflects and these limits do not.
     """
 
     d: float
@@ -520,11 +615,34 @@ def analyse(op: SpsOperatingPoint) -> dict:
     p_wave = power_from_waveform(op)
     i_rms = current_rms(op)
     i_pk = current_peak(op)
+    if op.l_magnetising is None:  # exactly the values of the model without magnetising current
+        i_s_rms, i_s_pk = i_rms * op.turns_ratio_np_ns, i_pk * op.turns_ratio_np_ns
+    else:
+        i_s_rms, i_s_pk = secondary_current_rms(op), secondary_current_peak(op)
     sw = switching_currents(op)
     limits = zvs_phase_shift_limits(op)
     p_max = max_power(
         v1=op.v1, v2=op.v2, turns_ratio_np_ns=op.turns_ratio_np_ns, f_sw=op.f_sw, l_series_total=op.l_series_total
     )
+    assumptions = [
+        "Ideal switches, zero dead time, stiff DC ports, ideal transformer, magnetising current neglected.",
+        "All series inductance (external plus leakage) lumped and referred to the primary with (N_p/N_s)^2 scaling.",
+        "Currents are exact piecewise-linear results of the lossless model, not simulated or measured values.",
+        "ZVS entries are necessary current-direction conditions only, not a charge-based ZVS confirmation.",
+    ]
+    extra_inputs: dict = {}
+    extra_derived: dict = {}
+    if op.l_magnetising is not None:
+        assumptions[0] = (
+            "Ideal switches, zero dead time, stiff DC ports, lossless transformer with the magnetising "
+            "inductance across its primary on the transformer side of the whole series inductance."
+        )
+        assumptions.append(
+            "The ZVS limits are the classical ones without magnetising current; the switching currents and "
+            "the two ZVS flags include it."
+        )
+        extra_inputs = {"magnetising_inductance_primary_referred": _q(op.l_magnetising, "H")}
+        extra_derived = {"magnetising_current_peak_primary": _q(magnetising_current_peak(op), "A")}
     return {
         "model": MODEL_ID,
         "model_version": __version__,
@@ -537,6 +655,7 @@ def analyse(op: SpsOperatingPoint) -> dict:
             "series_inductance_total_primary_referred": _q(op.l_series_total, "H"),
             "phase_shift": _q(op.phi_rad, "rad"),
             "phase_shift_deg": _q(op.phi_deg, "deg"),
+            **extra_inputs,
         },
         "derived": {
             "v2_primary_referred": _q(op.v2_primary_referred, "V"),
@@ -551,11 +670,12 @@ def analyse(op: SpsOperatingPoint) -> dict:
             "dc_current_port2": _q(p / op.v2, "A"),
             "series_current_rms_primary": _q(i_rms, "A"),
             "series_current_peak_primary": _q(i_pk, "A"),
-            "secondary_current_rms": _q(i_rms * op.turns_ratio_np_ns, "A"),
-            "secondary_current_peak": _q(i_pk * op.turns_ratio_np_ns, "A"),
+            "secondary_current_rms": _q(i_s_rms, "A"),
+            "secondary_current_peak": _q(i_s_pk, "A"),
             "primary_switching_current": _q(sw.primary_switching_current, "A"),
             "secondary_switching_current": _q(sw.secondary_switching_current, "A"),
             "secondary_switching_current_primary_referred": _q(sw.secondary_switching_current_primary_referred, "A"),
+            **extra_derived,
         },
         "zvs_current_direction_conditions": {
             "primary": sw.primary_zvs_current_direction_ok,
@@ -563,19 +683,16 @@ def analyse(op: SpsOperatingPoint) -> dict:
             "evidence": ZVS_EVIDENCE_LABEL,
             "limits": limits.to_dict(),
         },
-        "assumptions": [
-            "Ideal switches, zero dead time, stiff DC ports, ideal transformer, magnetising current neglected.",
-            "All series inductance (external plus leakage) lumped and referred to the primary "
-            "with (N_p/N_s)^2 scaling.",
-            "Currents are exact piecewise-linear results of the lossless model, not simulated or measured values.",
-            "ZVS entries are necessary current-direction conditions only, not a charge-based ZVS confirmation.",
-        ],
+        "assumptions": assumptions,
         "waveform_breakpoints_rising_edge_origin": [{"t": t, "i_L": i} for t, i in breakpoints(op)],
     }
 
 
 def sample_waveforms(op: SpsOperatingPoint, samples_per_period: int = 400, origin: Origin = "rising_edge") -> dict:
-    """Uniformly sampled ``v_ab``, ``n v_cd``, ``v_L`` and ``i_L`` over one period for comparison or plotting."""
+    """Uniformly sampled ``v_ab``, ``n v_cd``, ``v_L`` and ``i_L`` over one period for comparison or plotting.
+
+    With a magnetising inductance the result also holds ``i_m_A`` (primary referred) and ``i_s_A`` (secondary side).
+    """
     if origin not in ("rising_edge", "centre"):
         raise ValueError("origin must be 'rising_edge' or 'centre'")
     if isinstance(samples_per_period, bool) or not isinstance(samples_per_period, int) or samples_per_period < 2:
@@ -585,11 +702,17 @@ def sample_waveforms(op: SpsOperatingPoint, samples_per_period: int = 400, origi
     t = [k * T / samples_per_period for k in range(samples_per_period + 1)]
     v_ab = [_v_ab(op, tk + shift) for tk in t]
     v_cd = [_v_cd_referred(op, tk + shift) for tk in t]
-    return {
+    i_l = [current_at(op, tk, origin) for tk in t]
+    result = {
         "time_s": t,
         "v_ab_V": v_ab,
         "v_cd_referred_V": v_cd,
         "v_L_V": [a - b for a, b in zip(v_ab, v_cd, strict=True)],
-        "i_L_A": [current_at(op, tk, origin) for tk in t],
+        "i_L_A": i_l,
         "origin": origin,
     }
+    if op.l_magnetising is not None:
+        i_m = [magnetising_current_at(op, tk, origin) for tk in t]
+        result["i_m_A"] = i_m
+        result["i_s_A"] = [op.turns_ratio_np_ns * (a - b) for a, b in zip(i_l, i_m, strict=True)]
+    return result

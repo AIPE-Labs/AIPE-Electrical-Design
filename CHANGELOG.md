@@ -1,5 +1,175 @@
 # Changelog
 
+## 0.3.0 — 2026-12-01
+
+Circuit simulation and control design of the dual active bridge move here from AIPE-Simulation-Skills.
+This repository now owns everything about a topology at circuit level (analytical model, switching
+simulation, control), checked against each other in one place; AIPE-Simulation-Skills keeps the usage
+skills for simulation tools.
+
+**Source of the moved code:** `AIPE-Labs/AIPE-Simulation-Skills` commit
+`493b64a986e1472eef56cc5897d96aefa9564501` (tag `v0.2.1`), package `aipe_simulation` 0.2.1 with its tests,
+the test fixture `tests/data/dab-10kw-level2-spec.json` and the documents `docs/dab-models.md`,
+`docs/dab-sps-control-spec.md`, `docs/waveform-dataset.md` and the v0.2.1 part of `docs/validation.md`.
+The code was reformatted with this repository's ruff settings; behaviour changes are listed under *Changed*.
+The netlists use ideal SPICE primitives and behavioural sources written for the generator; no manufacturer
+model file and no third-party text came with the move.
+
+**Why 0.3.0:** three public modules of 0.2.0 were renamed and five capabilities were added. The analytical
+commands, their JSON keys and their numbers are unchanged.
+
+### Mapping for consumers of `aipe_simulation` 0.2.1 (AIPE-Workflows adapters)
+
+Install: `pip install aipe-simulation-skills` becomes `pip install "aipe-electrical[sim]"` (numpy, h5py,
+PyYAML; add `plot` for matplotlib figures). ngspice is installed separately, as before.
+
+Imports. Names inside a module are unchanged unless a row says otherwise:
+
+| `aipe_simulation` 0.2.1 | `aipe_electrical` 0.3.0 |
+| --- | --- |
+| `aipe_simulation.__version__` | `aipe_electrical.__version__` |
+| `aipe_simulation.dab.spec` (`DabCircuitSpec`, `SwitchModel`, `PortModel`, `DcLinkModel`, `SimulationSettings`) | `aipe_electrical.topologies.dab.spec` |
+| `aipe_simulation.dab.gating` (`SpsTiming`, `PulseSpec`, `SWITCHES`, `HIGH_SIDE`, `LEG_OF`, `PRIMARY`) | `aipe_electrical.topologies.dab.gating` |
+| `aipe_simulation.dab.netlist` (`build_dab_netlist`, `netlist_metadata`, `saved_vectors`, `switch_table`, `SAVED_VECTORS`) | `aipe_electrical.topologies.dab.netlist` |
+| `aipe_simulation.dab.run` (`run_dab`, `reanalyse`, `build_dataset`, `DabRunResult`) | `aipe_electrical.topologies.dab.run` |
+| `from aipe_simulation.dab import DabCircuitSpec, SpsTiming, PulseSpec, build_dab_netlist, run_dab, DabRunResult` | import each from its module above; `aipe_electrical.topologies.dab` re-exports nothing |
+| `aipe_simulation.waveforms.dab_analysis` (`analyse_dab_dataset`, `compare_with_reference`) | `aipe_electrical.topologies.dab.waveform_analysis` |
+| `aipe_simulation.waveforms.dataset` (`WaveformDataset`, `Channel`, `FORMAT`) | `aipe_electrical.waveforms.dataset` |
+| `aipe_simulation.waveforms.metrics` | `aipe_electrical.waveforms.metrics` |
+| `aipe_simulation.waveforms.steady_state` (`find_steady_state_window`, `SteadyStateResult`) | `aipe_electrical.waveforms.steady_state` |
+| `aipe_simulation.waveforms.plots` | `aipe_electrical.waveforms.plots` |
+| `from aipe_simulation.waveforms import WaveformDataset, rms, ...` | import from `aipe_electrical.waveforms.dataset`, `.metrics`, `.steady_state`; the package re-exports nothing |
+| `aipe_simulation.ngspice.locate` (`locate_ngspice`, `qualify_ngspice`, `NgspiceInfo`) | `aipe_electrical.ngspice.locate` |
+| `aipe_simulation.ngspice.runner` (`run_netlist`, `NgspiceRun`, `sha256_file`, `sha256_text`) | `aipe_electrical.ngspice.runner` |
+| `aipe_simulation.ngspice.rawfile` (`read_raw`, `transient_plot`, `RawPlot`) | `aipe_electrical.ngspice.rawfile` |
+| `from aipe_simulation.ngspice import ...` | `from aipe_electrical.ngspice import ...` (same re-exports) |
+| `aipe_simulation.control.plant` (`DabSpsPlant`, `DabSpsPlantParameters`, `sps_power`, `sps_output_current`, `output_current_gain`, `phase_shift_for_output_current`, `series_current_at`, `series_current_rms`, `series_current_peak`, `MODEL_ASSUMPTIONS`, ...) | `aipe_electrical.topologies.dab.plant` |
+| `aipe_simulation.control.sps_modulator` (`SpsModulator`, `SpsModulatorConfig`, `PhaseRegister`) | `aipe_electrical.topologies.dab.modulator` |
+| `aipe_simulation.control.simulate` (`ControlDesign`, `design_controllers`, `run_baseline`, `SCENARIOS`, `Scenario`, `Event`, `ProtectionLimits`, `MODES`) | `aipe_electrical.topologies.dab.control_baseline` |
+| `aipe_simulation.control.verify` (`compare_power_with_ngspice`, `format_comparison_table`, `SCHEMA`) | `aipe_electrical.topologies.dab.crosscheck` |
+| `aipe_simulation.control.controllers` (`DiscretePI`, `Df22Compensator`, `design_pi_for_static_plant`, `design_2p2z`, `stability_margins`, `LoopSummary`) | `aipe_electrical.control.controllers` |
+| `aipe_simulation.control.ztf` (`ZTransfer`) | `aipe_electrical.control.ztf` |
+| `from aipe_simulation.control import DiscretePI, Df22Compensator, design_2p2z, design_pi_for_static_plant, stability_margins, ZTransfer` | `from aipe_electrical.control import ...` (same six names) |
+| `from aipe_simulation.control import DabSpsPlant, DabSpsPlantParameters, sps_output_current, sps_power` | `from aipe_electrical.topologies.dab.plant import ...` |
+| `from aipe_simulation.control import PhaseRegister, SpsModulator, SpsModulatorConfig` | `from aipe_electrical.topologies.dab.modulator import ...` |
+| `aipe_simulation.cli.main` | `aipe_electrical.interfaces.cli.main` (with the command names below) |
+
+Commands (options, printed output and exit codes unchanged):
+
+| `aipe-sim` 0.2.1 | `aipe-electrical` 0.3.0 |
+| --- | --- |
+| `aipe-sim doctor [--ngspice P] [--workdir D]` | `aipe-electrical ngspice doctor [--ngspice P] [--workdir D]` |
+| `aipe-sim dab default-spec` | `aipe-electrical dab-sim default-spec` |
+| `aipe-sim dab netlist [--spec F] [--out F]` | `aipe-electrical dab-sim netlist [--spec F] [--out F]` |
+| `aipe-sim dab run --out D [--spec F] [--ngspice P] [--cycles N] [--max-step-fraction N] [--analytic-start]` | `aipe-electrical dab-sim run ...` |
+| `aipe-sim dab analyse --run D` | `aipe-electrical dab-sim analyse --run D` |
+| `aipe-sim control design [--design F]` | `aipe-electrical dab-control design [--design F]` |
+| `aipe-sim control simulate --out D [--design F] [--scenario S] [--no-figure]` | `aipe-electrical dab-control simulate ...` |
+| `aipe-sim control verify --out D [--phi DEG] [--ngspice P] [--cycles N]` | `aipe-electrical dab-control verify ...` |
+| `python -m aipe_simulation.cli ...` | `python -m aipe_electrical.interfaces.cli ...` |
+| (new) | `aipe-electrical dab-sim crosscheck --out D [--spec F] [--ngspice P] [--cycles N]` |
+
+Capability ids in `aipe.yaml`. The ids are unchanged; their owner changes from `aipe.simulation-skills` to
+`aipe.electrical-design`:
+
+| Capability id | Used by | Provided by (0.3.0) |
+| --- | --- | --- |
+| `switching-circuit-simulation` | AIPE-Workflows DAB workflow | `aipe_electrical.topologies.dab.run.run_dab` (tool `ngspice`) |
+| `averaged-control-analysis` | AIPE-Workflows DAB workflow | `aipe_electrical.topologies.dab.control_baseline`, `.plant` |
+| `dab-switching-circuit-generation` | | `aipe_electrical.topologies.dab.netlist`, `.spec`, `.gating` |
+| `waveform-analysis-engine` | | `aipe_electrical.waveforms`, `aipe_electrical.topologies.dab.waveform_analysis` |
+| `solver-tool-qualification` | | `aipe_electrical.ngspice.locate.qualify_ngspice` |
+
+Values inside the outputs that changed (keys, schema tags and units did not):
+
+- `producer.id` in `run.json`, `waveforms.h5` metadata and the control and verification reports:
+  `aipe.simulation-skills.dab` is now `aipe.electrical-design.dab`, `aipe.simulation-skills.control` is now
+  `aipe.electrical-design.dab.control`; `producer.version` is this package's version.
+- The second line of a generated netlist names the generator:
+  `* Generated by aipe_electrical.topologies.dab.netlist (AIPE-Electrical-Design). Units: SI.` Every other
+  line is byte-identical for the same specification, but `netlist_sha256` differs from values recorded with
+  0.2.1 (Level 2 Workflows specification: `e04c677d...` became `d3d6687e...`). `spec_sha256` is unchanged.
+- `sim.initial_series_current` written by `--analytic-start` is computed by the analytical model; the value
+  is the same (14.285714285714288 A at the 10 kW point).
+
+### Mapping for consumers of `aipe_electrical` 0.2.0
+
+| 0.2.0 | 0.3.0 |
+| --- | --- |
+| `aipe_electrical.converters.dab_sps` | `aipe_electrical.topologies.dab.sps` |
+| `aipe_electrical.optimisation.dab_sps_sweep` | `aipe_electrical.topologies.dab.sweep` |
+| `aipe_electrical.analysis.waveforms` | `aipe_electrical.waveforms.piecewise` |
+
+Functions, signatures, results and JSON keys of these modules are unchanged; no alias is kept under the old
+paths. `aipe_electrical.interfaces.json_io`, `aipe_electrical.analysis.dcdc`, `analysis.losses`,
+`optimisation.pareto` and the `aipe-electrical dab-sps | dcdc | buck-losses` commands are where they were.
+The package `aipe_electrical.converters` no longer exists.
+
+### Added
+
+- `aipe_electrical.topologies.dab`: the topology unit. Analytical model (`sps`, `sweep`), switching circuit
+  for ngspice (`spec`, `gating`, `netlist`, `run`, `waveform_analysis`), control (`modulator`, `plant`,
+  `control_baseline`) and `crosscheck`.
+- `topologies.dab.crosscheck.crosscheck_operating_point` and `aipe-electrical dab-sim crosscheck`: one
+  operating point, analytical against simulated, quantity by quantity (port powers and DC currents, series
+  and secondary current RMS and peak, both switching currents, phase shift) with difference, stated tolerance
+  and pass flag; report schema `aipe-dab-sps-crosscheck/0.1`. The analytical model is evaluated with the
+  specification's magnetising inductance; rows it affects also report the value without it.
+  `--neglect-magnetising` (`include_magnetising=False`) compares against the model without, with the base
+  tolerance plus the magnetising-current peak as a stated bound on those rows.
+- Optional magnetising inductance in the analytical model: `SpsOperatingPoint(..., l_magnetising=L_m)`,
+  JSON key `l_magnetising_H`, flag `--l-magnetising` on `dab-sps analyse` and `dab-sps waveform`. It is
+  placed across the transformer primary on the transformer side of the series inductance (where the netlist
+  has it) and changes only the secondary-side currents: `secondary_current_rms`, `secondary_current_peak`,
+  `secondary_switching_current` and the secondary ZVS current-direction flag; new functions
+  `magnetising_current_at`, `magnetising_current_peak`, `secondary_current_breakpoints`,
+  `secondary_current_rms`, `secondary_current_peak`. Without it every result and report is byte-identical
+  to 0.2.0 (`docs/models.md` §1.7).
+- `tests/test_dab_crosscheck.py` (10 tests) for the 10 kW point. Measured with ngspice 42: every quantity
+  within 0.21 % of the analytical model with L_m (port powers 0.03 %, series-inductor RMS 0.003 %, secondary
+  RMS 0.013 %, secondary peak 0.18 %, secondary switching current 0.15 %). Without L_m in the analytical
+  model the simulated secondary peak and switching currents are 14 % (4 A) and the secondary RMS 2.1 %
+  above it. Full table in `docs/validation.md`.
+- The cross-check point uses the values of the circuit specification (L_m = 1 mH, no leakage split), not
+  the values of the designed transformer: the field simulation recorded by AIPE-Workflows v0.3.0 gives
+  5.18 mH magnetising and 1.48 uH leakage inductance, and feeding those back is the Workflows `reconcile`
+  step. The 14 % is therefore a property of the assumed 1 mH, not of the design.
+- Generic packages `aipe_electrical.ngspice`, `aipe_electrical.waveforms` (`dataset`, `metrics`,
+  `steady_state`, `plots` next to the existing exact `piecewise` metrics) and `aipe_electrical.control`.
+- Optional extras `sim` (numpy, h5py, PyYAML) and `plot` (matplotlib). The analytical models, the netlist
+  generator and the analytical commands still need the standard library only; a simulation command without
+  the extra says which one to install.
+- `sps.series_current_breakpoints(v1, v2_primary_referred, f_sw, l_series_total, phi_rad)`: the waveform
+  construction as a function of raw quantities, valid also for a discharged port 2.
+- CI: a `core` job (no optional dependency installed, analytical tests, lint) and a `full` job (Python 3.10
+  to 3.13, ngspice from the Ubuntu package, all tests, failure if any test is skipped, the cross-check table
+  in the job summary, the Level 2 run, run artefacts uploaded).
+- `.github/workflows/release.yml`: after `Tests` succeeds on `main`, creates the tag `v<version>` and a GitHub
+  Release from this changelog's section when the tag does not exist yet.
+- Documents `docs/dab-simulation-models.md`, `docs/dab-control.md`, `docs/waveform-dataset.md`,
+  `docs/validation.md`.
+
+### Changed
+
+- The control plant no longer carries its own derivation of the series current: `plant.series_current_*`
+  call the analytical model. The test that compared the two used to be skipped unless a sibling checkout was
+  present; it now always runs.
+- Python 3.13 is tested. `pytest` without the `sim` extra does not collect the simulation and control test
+  modules (`tests/conftest.py`).
+- Simulation commands report a rejected specification as `error: ...` with exit status 1 instead of a traceback.
+- Tests no longer default `AIPE_TOOLS_DIR` to a path of the original development machine.
+
+### Removed
+
+- `aipe_electrical.converters` and the module paths listed in the 0.2.0 mapping above.
+
+### Limits that remain
+
+One topology and one modulation scheme. The analytical model has no dead time, no loss and no charge-based
+ZVS check, and it has a magnetising current only when given `l_magnetising` (never in the design sweep); the simulation has dead time, output capacitance and loss only in the
+behavioural Level 2 model, without manufacturer device models; the control baseline is a host-side model with
+no firmware behind it. See `README.md` and `docs/models.md` §1.5.
+
 ## 0.2.0 — 2026-11-27
 
 First tagged release (`v0.2.0`), made from `AIPE-Labs/AIPE-Electrical-Design`. The refactor below

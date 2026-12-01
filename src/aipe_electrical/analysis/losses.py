@@ -23,7 +23,7 @@ import math
 from dataclasses import asdict, dataclass
 from typing import Literal
 
-from aipe_electrical.analysis.waveforms import triangular_ripple_rms
+from aipe_electrical.waveforms.piecewise import triangular_ripple_rms
 
 __all__ = ["BuckLossEstimate", "buck_first_order_losses"]
 

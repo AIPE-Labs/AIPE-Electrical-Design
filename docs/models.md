@@ -1,10 +1,13 @@
 # Models, derivations and conventions
 
 All quantities are SI (V, A, Hz, H, F, s, rad, W) unless a name carries a unit suffix
-(JSON keys such as `series_inductance_total_uH`). Every result is an exact consequence of
-the stated idealised model; none is a simulated or measured value.
+(JSON keys such as `series_inductance_total_uH`). Every result on this page is an exact consequence
+of the stated idealised model; none is a simulated or measured value. The executed switching models
+are described in [dab-simulation-models.md](dab-simulation-models.md), the control baseline in
+[dab-control.md](dab-control.md), and how far the analytical and the simulated results agree in
+[validation.md](validation.md).
 
-## 1. Lossless single-phase-shift dual active bridge — `aipe_electrical.converters.dab_sps`
+## 1. Lossless single-phase-shift dual active bridge — `aipe_electrical.topologies.dab.sps`
 
 ### 1.1 Circuit, symbols and sign conventions
 
@@ -56,7 +59,7 @@ With the rising-edge origin and 0 ≤ t_φ ≤ T/2 the first half period has two
 Half-wave antisymmetry i(t + T/2) = −i(t) fixes the starting value
 i(0) = −½·[(V1 + V2')·t_φ + (V1 − V2')·(T/2 − t_φ)] / L. Negative φ is handled by the same periodic
 construction (`breakpoints`). RMS, mean and peak are exact integrals of the linear segments
-(`analysis.waveforms`: a segment from a to b over Δt contributes Δt·(a² + ab + b²)/3 to ∫i²; the peak
+(`waveforms.piecewise`: a segment from a to b over Δt contributes Δt·(a² + ab + b²)/3 to ∫i²; the peak
 lies on a breakpoint). `power_from_waveform` recomputes P as V1 times the mean of i_L over the
 positive v_ab half and must equal the closed form (checked in the tests for d ∈ {0.6, 1, 1.4} and seven
 phase shifts).
@@ -86,6 +89,17 @@ Ideal switches, zero dead time, no conduction or switching loss, stiff DC ports,
 |φ| ≤ π/2. Results are analytical references that executed circuit simulations are compared against;
 they are not validations of a hardware design.
 
+What these assumptions leave out, with the size of the effect where this repository has measured it
+against its own ngspice models at the 10 kW point ([validation.md](validation.md)):
+
+| Not in the model | Consequence |
+| --- | --- |
+| Magnetising current (when `l_magnetising` is not given, §1.7) | The transformer and secondary currents are `n i_L`. With L_m = 1 mH the simulated secondary peak and switching currents are 14 % (4 A) higher and the secondary RMS 2.1 % higher; the series-inductor current, the port powers and the primary switching current are not affected (below 0.3 %). |
+| Conduction loss | Port-2 power 0.03 % low in the Level 1 simulation (20 mΩ series resistance, 1 mΩ switches); about 1.4 % total loss in the behavioural Level 2 model. |
+| Dead time, output capacitance | No charge-based ZVS check: §1.4 is a current-direction condition only. Dead time also shifts the transferred power at a fixed phase shift; only the Level 2 simulation shows it. |
+| Other modulation schemes | Single phase shift only; extended, dual and triple phase shift are not modelled. |
+| DC-port dynamics | Stiff ports; the control plant ([dab-control.md](dab-control.md)) adds the port-2 capacitor on top of this model. |
+
 ### 1.6 Benchmark (AIPE 10 kW DAB)
 
 800 V → 400 V, N_p/N_s = 2 (d = 1), 100 kHz, L = 35 µH total primary-referred:
@@ -99,7 +113,34 @@ they are not validations of a hardware design.
 | I_L rms (primary) | (100/7)·√(11/12) A = 13.6775 A |
 | Switching currents | i_L(0) = −14.2857 A, i_L(t_φ) = +14.2857 A: both current-direction conditions met |
 
-Reproduced by `tests/test_dab_sps.py`, `tests/test_json_io.py` and `tests/test_cli.py`.
+Reproduced by `tests/test_dab_sps.py`, `tests/test_json_io.py` and `tests/test_cli.py`, and compared with
+the executed ngspice run of the same point by `tests/test_dab_crosscheck.py`.
+
+### 1.7 Optional magnetising inductance
+
+`SpsOperatingPoint(..., l_magnetising=L_m)` (primary referred; JSON key `l_magnetising_H`) adds the magnetising
+branch across the transformer primary, **on the transformer side of the whole series inductance**: the T-model
+with all leakage on the primary side, which is also where the netlist generator puts it for the external and
+primary-leakage inductance. There the branch sees the stiff square wave V2', so
+
+    i_m(t) = −I_m,pk + (V2'/L_m)·(t − t_φ)   for t_φ ≤ t ≤ t_φ + T/2,   I_m,pk = V2'·T / (4·L_m)
+
+and the mirrored fall in the other half period: a zero-mean triangle crossing zero at the centre of each v_cd
+half-cycle. Consequences, all exact within the model:
+
+- i_L, P, P_max, the phase shift for a power and the primary switching current do not change (the series
+  inductor still sees v_ab − V2'); i_m is reactive, mean(v_cd·i_s) is still P.
+- The secondary current is i_s = n·(i_L − i_m). It shares the breakpoints of i_L (i_m only changes slope at
+  the v_cd edges), so its RMS and peak are again exact integrals (`secondary_current_rms`, `_peak`).
+- At the rising edge of v_cd, i_m = −I_m,pk, so the secondary switching current is n·(i_L(t_φ) + I_m,pk): the
+  magnetising current helps the secondary current-direction condition. The classical limits of §1.4
+  (`zvs_phase_shift_limits`) are still those without magnetising current.
+
+Benchmark with L_m = 1 mH: I_m,pk = 2 A; secondary switching and peak current 2·(100/7 + 2) = 32.571 A (28.571 A
+without); secondary RMS 27.925 A (27.355 A without). The executed ngspice run gives 32.52 A, 32.63 A and 27.929 A
+([validation.md](validation.md)). With secondary-side leakage the placement is an approximation. The default
+(`l_magnetising=None`) reproduces the model of §1.1–1.6 and its report exactly; the design sweep (§4) does not
+use a magnetising inductance.
 
 ## 2. CCM DC-DC sizing — `aipe_electrical.analysis.dcdc`
 
@@ -127,9 +168,9 @@ default), P_hs = D·I_L,rms²·R_DS(on),hs, P_ls = (1−D)·I_L,rms²·R_DS(on),
 voltage/current overlap at the high-side switch), η = P_o/(P_o + ΣP). Not modelled: gate drive, C_oss
 energy, reverse recovery, dead-time conduction, core loss, temperature dependence.
 
-## 4. SPS design-space sweep and Pareto helpers — `aipe_electrical.optimisation`
+## 4. SPS design-space sweep and Pareto helpers — `aipe_electrical.topologies.dab.sweep`, `aipe_electrical.optimisation.pareto`
 
-`dab_sps_sweep.sweep_sps_designs` evaluates the lossless SPS model on every combination of switching
+`sweep.sweep_sps_designs` evaluates the lossless SPS model on every combination of switching
 frequency, N_p/N_s and total series inductance for a required signed power, skipping combinations
 with |P| > P_max. Each point records φ, RMS/peak currents on both sides, the SPS power headroom
 P_max/|P| and the two ZVS current-direction flags. `pareto_sps_designs` applies the generic

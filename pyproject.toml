@@ -5,12 +5,12 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "aipe-electrical"
 dynamic = ["version"]
-description = "AIPE Electrical Design: analytical converter models with explicit SI units (lossless SPS dual-active-bridge analysis, CCM DC-DC sizing, first-order losses)"
+description = "AIPE Electrical Design: circuit-level converter design per topology (analytical model, executed ngspice switching simulation, control design and their cross-check; 10 kW SPS dual active bridge), plus CCM DC-DC sizing"
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "Fulong Li" }]
-keywords = ["power electronics", "dual active bridge", "DAB", "single phase shift", "DC-DC", "converter design", "AIPE"]
+keywords = ["power electronics", "dual active bridge", "DAB", "single phase shift", "DC-DC", "converter design", "ngspice", "control design", "AIPE"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Developers",
@@ -20,12 +20,16 @@ classifiers = [
     "Programming Language :: Python :: 3.10",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering",
 ]
-# Standard library only at runtime.
+# The analytical models and their commands use the standard library only.
 dependencies = []
 
 [project.optional-dependencies]
+# Executed ngspice simulation, sampled-waveform analysis and control design (ngspice itself is installed separately).
+sim = ["numpy>=1.24", "h5py>=3.8", "PyYAML>=6.0"]
+plot = ["matplotlib>=3.7"]
 dev = ["pytest>=7.0", "ruff>=0.1.0"]
 
 [project.urls]
@@ -45,6 +49,9 @@ include = ["aipe_electrical*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 addopts = "-ra"
+markers = [
+    "solver: executes a real external solver (ngspice); skipped when the solver is not installed, never skipped in CI",
+]
 
 [tool.ruff]
 line-length = 120
@@ -53,3 +60,13 @@ src = ["src", "tests"]
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.ruff.lint.per-file-ignores]
+# Report texts and markdown table rows are kept on one line (assumption lists, table headers, notes).
+"src/aipe_electrical/topologies/dab/control_baseline.py" = ["E501"]
+"src/aipe_electrical/topologies/dab/crosscheck.py" = ["E501"]
+"src/aipe_electrical/topologies/dab/modulator.py" = ["E501"]
+"src/aipe_electrical/topologies/dab/netlist.py" = ["E501"]
+"src/aipe_electrical/topologies/dab/plant.py" = ["E501"]
+"src/aipe_electrical/topologies/dab/waveform_analysis.py" = ["E501"]
+"src/aipe_electrical/waveforms/plots.py" = ["E501"]

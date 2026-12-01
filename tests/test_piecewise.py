@@ -1,10 +1,10 @@
-"""Exact piecewise-linear waveform metrics (aipe_electrical.analysis.waveforms)."""
+"""Exact piecewise-linear waveform metrics (aipe_electrical.waveforms.piecewise)."""
 
 import math
 
 import pytest
 
-from aipe_electrical.analysis import waveforms as w
+from aipe_electrical.waveforms import piecewise as w
 
 
 def test_constant_waveform():

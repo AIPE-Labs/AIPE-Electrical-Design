@@ -12,7 +12,7 @@ import math
 
 import pytest
 
-from aipe_electrical.converters import dab_sps as m
+from aipe_electrical.topologies.dab import sps as m
 
 NOMINAL = dict(v1=800.0, v2=400.0, turns_ratio_np_ns=2.0, f_sw=100e3, l_series_total=35e-6, phi_rad=math.radians(22.5))
 I_PEAK_NOMINAL = 100 / 7  # (V1 + V2') t_phi / (2 L) with t_phi = T/16 -> 14.2857 A
@@ -355,3 +355,99 @@ def test_analyse_reports_si_units_assumptions_and_explicit_names(op):
     import json
 
     json.dumps(a)  # JSON-ready without a custom encoder
+
+
+# ---------------------------------------------------------- optional magnetising inductance
+
+
+def _with_lm(op, l_m=1e-3):
+    return m.SpsOperatingPoint(op.v1, op.v2, op.turns_ratio_np_ns, op.f_sw, op.l_series_total, op.phi_rad, l_m)
+
+
+def test_magnetising_inductance_is_absent_by_default_and_changes_nothing_when_absent(op):
+    assert op.l_magnetising is None
+    assert m.magnetising_current_peak(op) == 0.0 and m.magnetising_current_at(op, 1e-6) == 0.0
+    n = op.turns_ratio_np_ns
+    assert m.secondary_current_breakpoints(op) == [(t, n * i) for t, i in m.breakpoints(op)]
+    report = m.analyse(op)
+    assert "magnetising_inductance_primary_referred" not in report["inputs"]
+    assert "magnetising_current_peak_primary" not in report["derived"]
+    assert set(m.sample_waveforms(op, 8)) == {"time_s", "v_ab_V", "v_cd_referred_V", "v_L_V", "i_L_A", "origin"}
+
+
+def test_magnetising_current_is_the_triangle_driven_by_the_secondary_voltage(op):
+    """10 kW point, L_m = 1 mH: I_m,pk = V2' T / (4 L_m) = 800 V * 10 us / 4 mH = 2 A, zero at the centre of v_cd."""
+    lm = _with_lm(op)
+    T, t_phi = lm.period, lm.t_phi
+    assert m.magnetising_current_peak(lm) == pytest.approx(2.0, rel=1e-12)
+    assert m.magnetising_current_at(lm, t_phi) == pytest.approx(-2.0, rel=1e-12)  # rising edge of v_cd
+    assert m.magnetising_current_at(lm, t_phi + T / 4) == pytest.approx(0.0, abs=1e-12)
+    assert m.magnetising_current_at(lm, t_phi + T / 2) == pytest.approx(2.0, rel=1e-12)
+    assert m.magnetising_current_at(lm, t_phi + 3 * T / 4) == pytest.approx(0.0, abs=1e-12)
+    assert m.magnetising_current_at(lm, t_phi + T / 8) == pytest.approx(-1.0, rel=1e-12)  # slope V2'/L_m = 0.8 A/us
+    # centre origin is the rising-edge origin shifted by T/4
+    assert m.magnetising_current_at(lm, t_phi - T / 4, "centre") == pytest.approx(-2.0, rel=1e-12)
+    with pytest.raises(ValueError):
+        m.magnetising_current_at(lm, 0.0, "middle")
+
+
+def test_magnetising_inductance_leaves_the_series_side_alone_and_adds_to_the_secondary(op):
+    lm = _with_lm(op)
+    assert m.power(lm) == m.power(op) and m.power_from_waveform(lm) == pytest.approx(m.power(op), rel=1e-12)
+    assert m.breakpoints(lm) == m.breakpoints(op)
+    assert m.current_rms(lm) == m.current_rms(op) and m.current_peak(lm) == m.current_peak(op)
+    sw, sw0 = m.switching_currents(lm), m.switching_currents(op)
+    assert sw.primary_switching_current == sw0.primary_switching_current
+    # At the secondary edge i_m = -2 A: i_s = n (i_L + 2 A) = 2 * (100/7 + 2) A.
+    assert sw.secondary_switching_current == pytest.approx(2 * (100 / 7 + 2), rel=1e-12)
+    assert sw.secondary_switching_current_primary_referred == pytest.approx(100 / 7 + 2, rel=1e-12)
+    assert m.secondary_current_peak(lm) == pytest.approx(2 * (100 / 7 + 2), rel=1e-12)
+    # RMS against a fine numerical integration of n (i_L - i_m)
+    T, n, steps = lm.period, lm.turns_ratio_np_ns, 20000
+    acc = sum(
+        (n * (m.current_at(lm, (k + 0.5) * T / steps) - m.magnetising_current_at(lm, (k + 0.5) * T / steps))) ** 2
+        for k in range(steps)
+    )
+    assert m.secondary_current_rms(lm) == pytest.approx(math.sqrt(acc / steps), rel=1e-6)
+    assert m.secondary_current_rms(lm) > n * m.current_rms(op)
+    # the secondary current carries the same power: mean(v_cd * i_s) = P (i_m is reactive)
+    pts = m.secondary_current_breakpoints(lm)
+    half = [(t, i) for t, i in pts if lm.t_phi - 1e-18 <= t <= lm.t_phi + T / 2 + 1e-18]
+    mean_i_s = sum((i0 + i1) / 2 * (t1 - t0) for (t0, i0), (t1, i1) in zip(half[:-1], half[1:], strict=True)) / (T / 2)
+    assert lm.v2 * mean_i_s == pytest.approx(m.power(op), rel=1e-12)
+
+
+def test_magnetising_inductance_for_reverse_power_and_unmatched_voltages():
+    base = m.SpsOperatingPoint.from_degrees(
+        v1=800, v2=350, turns_ratio_np_ns=2, f_sw=100e3, l_series_total=35e-6, phi_deg=-30
+    )
+    lm = m.SpsOperatingPoint.from_degrees(
+        v1=800, v2=350, turns_ratio_np_ns=2, f_sw=100e3, l_series_total=35e-6, phi_deg=-30, l_magnetising=2e-3
+    )
+    peak = 700 * 1e-5 / (4 * 2e-3)
+    assert m.magnetising_current_peak(lm) == pytest.approx(peak, rel=1e-12)
+    sw, sw0 = m.switching_currents(lm), m.switching_currents(base)
+    assert sw.secondary_switching_current == pytest.approx(sw0.secondary_switching_current + 2 * peak, rel=1e-12)
+    assert m.power(lm) == m.power(base) < 0
+    pts = m.secondary_current_breakpoints(lm)
+    assert pts[0][1] == pytest.approx(pts[-1][1], abs=1e-9)  # periodic
+
+
+def test_magnetising_inductance_in_the_report_and_the_sampled_waveforms(op):
+    lm = _with_lm(op)
+    report = m.analyse(lm)
+    assert report["inputs"]["magnetising_inductance_primary_referred"] == {"value": 1e-3, "unit": "H"}
+    derived = report["derived"]
+    assert derived["magnetising_current_peak_primary"]["value"] == pytest.approx(2.0)
+    assert derived["secondary_current_peak"]["value"] == pytest.approx(2 * (100 / 7 + 2))
+    assert derived["series_current_rms_primary"] == m.analyse(op)["derived"]["series_current_rms_primary"]
+    assert any("magnetising inductance across its primary" in text for text in report["assumptions"])
+    w = m.sample_waveforms(lm, 16, origin="centre")
+    assert len(w["i_m_A"]) == len(w["i_s_A"]) == 17
+    assert all(s == pytest.approx(2 * (a - b)) for s, a, b in zip(w["i_s_A"], w["i_L_A"], w["i_m_A"], strict=True))
+
+
+@pytest.mark.parametrize("bad", [0.0, -1e-3, float("nan"), float("inf"), True, "1e-3"])
+def test_magnetising_inductance_must_be_positive_and_finite(op, bad):
+    with pytest.raises(ValueError):
+        _with_lm(op, bad)

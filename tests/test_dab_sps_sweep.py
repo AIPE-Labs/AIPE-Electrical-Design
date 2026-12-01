@@ -4,7 +4,7 @@ import math
 
 import pytest
 
-from aipe_electrical.optimisation import dab_sps_sweep as sweep
+from aipe_electrical.topologies.dab import sweep
 
 BENCH = dict(v1=800.0, v2=400.0, p=10000.0)
 

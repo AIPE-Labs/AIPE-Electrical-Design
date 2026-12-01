@@ -1,5 +1,12 @@
 # Migration: PEA (`pea.*`) to `aipe_electrical` (v0.2.0)
 
+> This page describes the v0.2.0 migration and names modules as they were in v0.2.0. In v0.3.0 three of them
+> moved: `aipe_electrical.converters.dab_sps` is now `aipe_electrical.topologies.dab.sps`,
+> `aipe_electrical.optimisation.dab_sps_sweep` is `aipe_electrical.topologies.dab.sweep`, and
+> `aipe_electrical.analysis.waveforms` is `aipe_electrical.waveforms.piecewise` (functions and signatures
+> unchanged). The mapping from `aipe_simulation` (AIPE-Simulation-Skills 0.2.1) to `aipe_electrical` 0.3.0 is
+> in [CHANGELOG.md](../CHANGELOG.md).
+
 **Last legacy revision:** commit `e19baaf` (`main` before this refactor; there is no archival tag). It holds
 the complete legacy repository; recover any removed file with
 `git show e19baaf:<path>` (for example `git show e19baaf:pea/tools/calculator.py`).

@@ -11,6 +11,10 @@ Examples::
 Exit status: 0 on success (JSON result on stdout or in ``--output``), 1 when the inputs are
 rejected by a model (``error: ...`` on stderr), 2 for command-line usage errors (argparse).
 The input keys and output shapes are documented in ``AGENTS.md``.
+
+The ``ngspice``, ``dab-sim`` and ``dab-control`` commands (executed switching simulation and
+control design, see :mod:`aipe_electrical.interfaces.sim_cli`) need the ``sim`` extra and have
+their own outputs and exit codes, also documented in ``AGENTS.md``.
 """
 
 from __future__ import annotations
@@ -22,8 +26,8 @@ from pathlib import Path
 from typing import Any
 
 from aipe_electrical import __version__
-from aipe_electrical.interfaces import json_io
-from aipe_electrical.optimisation.dab_sps_sweep import OBJECTIVES
+from aipe_electrical.interfaces import json_io, sim_cli
+from aipe_electrical.topologies.dab.sweep import OBJECTIVES
 
 __all__ = ["build_parser", "main"]
 
@@ -39,6 +43,9 @@ _SPS_PHASE = [
     ("--phi-deg", "phi_deg", "phase shift, degrees (positive: port 1 -> port 2)"),
     ("--phi-rad", "phi_rad", "phase shift, radians"),
     ("--power", "power_W", "signed power, W (the phase shift is solved for it)"),
+]
+_SPS_MAGNETISING = [
+    ("--l-magnetising", "l_magnetising_H", "optional magnetising inductance, primary referred, H (default: neglected)"),
 ]
 _SPS_SWEEP_LISTS = [
     ("--f-sw", "f_sw_Hz", "switching frequencies, Hz, comma-separated"),
@@ -110,13 +117,13 @@ def build_parser() -> argparse.ArgumentParser:
     sps_cmd = sps.add_subparsers(dest="sps_command", required=True)
     analyse = sps_cmd.add_parser("analyse", help="operating-point report for given circuit and phase shift or power")
     _add_io(analyse)
-    _add_flags(analyse, _SPS_CIRCUIT + _SPS_PHASE)
+    _add_flags(analyse, _SPS_CIRCUIT + _SPS_PHASE + _SPS_MAGNETISING)
     design = sps_cmd.add_parser("design", help="size the total series inductance for a power at a phase shift")
     _add_io(design)
     _add_flags(design, [f for f in _SPS_CIRCUIT if f[1] != "l_series_total_H"] + _SPS_PHASE)
     waveform = sps_cmd.add_parser("waveform", help="sampled v_ab, n*v_cd, v_L and i_L over one period")
     _add_io(waveform)
-    _add_flags(waveform, _SPS_CIRCUIT + _SPS_PHASE)
+    _add_flags(waveform, _SPS_CIRCUIT + _SPS_PHASE + _SPS_MAGNETISING)
     waveform.add_argument(
         "--samples", dest="samples_per_period", type=int, default=None, help="samples per period (default 400)"
     )
@@ -155,6 +162,8 @@ def build_parser() -> argparse.ArgumentParser:
     buck = commands.add_parser("buck-losses", help="first-order hard-switched buck loss estimate")
     _add_io(buck)
     _add_flags(buck, _BUCK_LOSSES)
+
+    sim_cli.add_commands(commands)
     return parser
 
 
@@ -185,12 +194,12 @@ def _run(args: argparse.Namespace) -> dict:
     if args.command == "dab-sps":
         keys = [key for _, key, _ in _SPS_CIRCUIT + _SPS_PHASE]
         if args.sps_command == "analyse":
-            return json_io.analyse_sps(_payload(args, keys, json_io.SPS_PHASE_KEYS))
+            return json_io.analyse_sps(_payload(args, keys + ["l_magnetising_H"], json_io.SPS_PHASE_KEYS))
         if args.sps_command == "design":
             return json_io.design_sps(_payload(args, keys, ("phi_rad", "phi_deg")))
         if args.sps_command == "sweep":
             return json_io.sps_sweep(_payload(args, keys + ["require_zvs_current_direction", "pareto_objectives"]))
-        payload = _payload(args, keys + ["samples_per_period", "origin"], json_io.SPS_PHASE_KEYS)
+        payload = _payload(args, keys + ["l_magnetising_H", "samples_per_period", "origin"], json_io.SPS_PHASE_KEYS)
         return json_io.sps_waveform(payload)
     if args.command == "dcdc":
         return json_io.dcdc_design(args.topology, _payload(args, [key for _, key, _ in _DCDC]))
@@ -200,6 +209,8 @@ def _run(args: argparse.Namespace) -> dict:
 def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    if hasattr(args, "sim_func"):
+        return sim_cli.run(args)
     try:
         result = _run(args)
     except (ValueError, OSError, json.JSONDecodeError) as exc:

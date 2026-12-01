@@ -12,8 +12,8 @@ from collections.abc import Mapping
 from typing import Any
 
 from aipe_electrical.analysis import dcdc, losses
-from aipe_electrical.converters import dab_sps
-from aipe_electrical.optimisation import dab_sps_sweep
+from aipe_electrical.topologies.dab import sps as dab_sps
+from aipe_electrical.topologies.dab import sweep as dab_sps_sweep
 
 __all__ = [
     "DCDC_TOPOLOGIES",
@@ -46,6 +46,8 @@ def _optional_number(payload: Mapping[str, Any], key: str, default: float) -> fl
 def sps_operating_point_from_dict(payload: Mapping[str, Any]) -> tuple[dab_sps.SpsOperatingPoint, str]:
     """Build an operating point; the phase shift comes from exactly one of ``phi_rad``, ``phi_deg`` or ``power_W``.
 
+    The optional key ``l_magnetising_H`` adds a magnetising inductance (see :mod:`aipe_electrical.topologies.dab.sps`).
+
     Returns ``(operating_point, phase_shift_source)`` where the source is ``"phi_rad"``,
     ``"phi_deg"`` or ``"solved for power_W"``.
     """
@@ -59,17 +61,20 @@ def sps_operating_point_from_dict(payload: Mapping[str, Any]) -> tuple[dab_sps.S
         "f_sw": _number(payload, "f_sw_Hz"),
         "l_series_total": _number(payload, "l_series_total_H"),
     }
+    # Optional: magnetising inductance, primary referred. It does not change the power or the phase shift.
+    l_m = _number(payload, "l_magnetising_H") if payload.get("l_magnetising_H") is not None else None
     key = given[0]
     if key == "phi_rad":
-        return dab_sps.SpsOperatingPoint(**circuit, phi_rad=_number(payload, key)), "phi_rad"
+        return dab_sps.SpsOperatingPoint(**circuit, phi_rad=_number(payload, key), l_magnetising=l_m), "phi_rad"
     if key == "phi_deg":
-        return dab_sps.SpsOperatingPoint(**circuit, phi_rad=math.radians(_number(payload, key))), "phi_deg"
+        phi = math.radians(_number(payload, key))
+        return dab_sps.SpsOperatingPoint(**circuit, phi_rad=phi, l_magnetising=l_m), "phi_deg"
     phi = dab_sps.phase_shift_for_power(**circuit, p=_number(payload, "power_W"))
-    return dab_sps.SpsOperatingPoint(**circuit, phi_rad=phi), "solved for power_W"
+    return dab_sps.SpsOperatingPoint(**circuit, phi_rad=phi, l_magnetising=l_m), "solved for power_W"
 
 
 def analyse_sps(payload: Mapping[str, Any]) -> dict:
-    """Full :func:`aipe_electrical.converters.dab_sps.analyse` report plus ``phase_shift_source``."""
+    """Full :func:`aipe_electrical.topologies.dab.sps.analyse` report plus ``phase_shift_source``."""
     op, source = sps_operating_point_from_dict(payload)
     report = dab_sps.analyse(op)
     report["phase_shift_source"] = source
@@ -155,7 +160,7 @@ def sps_sweep(payload: Mapping[str, Any]) -> dict:
     Keys: ``v1_V``, ``v2_V``, ``power_W``, lists ``f_sw_Hz``, ``turns_ratio_np_ns`` and
     ``l_series_total_H`` (a single number is accepted as a one-element list), optional
     ``require_zvs_current_direction`` (false) and ``pareto_objectives`` (list of names from
-    :data:`aipe_electrical.optimisation.dab_sps_sweep.OBJECTIVES`; when given, ``pareto_front``
+    :data:`aipe_electrical.topologies.dab.sweep.OBJECTIVES`; when given, ``pareto_front``
     holds the non-dominated points).
     """
     require = payload.get("require_zvs_current_direction", False)

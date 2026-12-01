@@ -4,20 +4,41 @@ name: AIPE Electrical Design
 type: tool
 domains: [power-engineering, power-electronics]
 description: >-
-  Analytical electrical design models with explicit SI units and sign conventions - lossless
-  single-phase-shift dual-active-bridge analysis, CCM DC-DC sizing and first-order buck losses -
-  packaged as aipe_electrical. Formerly the AIPE Design Agent (id aipe.design-agent); the legacy PEA
-  application was retired in v0.2.0 (last revision: commit e19baaf).
+  Circuit-level design of power converters, one unit per topology, packaged as aipe_electrical. For the
+  dual active bridge with single-phase-shift modulation: the lossless analytical model, the executed
+  ngspice switching simulation (ideal Level 1 and behavioural Level 2), the digital control baseline
+  (modulator, cycle-averaged plant, PI and 2P2Z loops) and a cross-check of the analytical against the
+  simulated results. Also CCM DC-DC sizing and first-order buck losses. The simulation and control
+  code was moved here from AIPE-Simulation-Skills 0.2.1 in v0.3.0. Formerly the AIPE Design Agent
+  (id aipe.design-agent); the legacy PEA application was retired in v0.2.0 (last revision: commit e19baaf).
 status: experimental
 maturity: prototype
 repository: https://github.com/AIPE-Labs/AIPE-Electrical-Design
 license: MIT
-capabilities: [dab-sps-analysis, dab-sps-design-sweep, dcdc-ccm-sizing, buck-loss-first-order]
+capabilities:
+  - dab-sps-analysis
+  - dab-sps-design-sweep
+  - dcdc-ccm-sizing
+  - buck-loss-first-order
+  # Moved from aipe.simulation-skills in v0.3.0 (same ids):
+  - switching-circuit-simulation
+  - averaged-control-analysis
+  - dab-switching-circuit-generation
+  - waveform-analysis-engine
+  - solver-tool-qualification
 inputs:
   - name: sps-operating-point
     description: >-
       Port voltages, turns ratio N_p/N_s, switching frequency, total primary-referred series inductance
       and either a signed phase shift (rad or deg) or a signed power; JSON keys carry SI unit suffixes.
+  - name: dab-circuit-specification
+    description: >-
+      DabCircuitSpec (JSON or YAML, SI units): port voltages, frequency, phase shift in degrees, turns ratio,
+      series and magnetising inductance, resistances, dead time, switch, port and DC-link models, solver settings.
+  - name: dab-control-design
+    description: >-
+      ControlDesign (JSON or YAML): plant parameters, loop bandwidth and phase-margin targets, modulator
+      configuration and protection limits of the digital SPS control baseline; defaults to the 10 kW case.
   - name: dcdc-specification
     description: >-
       Input and output voltage, output current, switching frequency and ripple fractions for CCM sizing
@@ -32,21 +53,56 @@ outputs:
     description: >-
       Total primary-referred series inductance for a power at a phase shift plus the resulting current
       stresses (replaces the legacy dab_design calculator).
+  - name: dab-simulation-run
+    description: >-
+      Run directory of an executed ngspice simulation: spec.json, metadata.json, circuit.cir, circuit.log,
+      circuit.raw, waveforms.h5 (format aipe-waveform-dataset/0.1), summary.json (schema
+      aipe-dab-waveform-summary/0.1) and run.json with versions, hashes and status. A run that failed or is
+      not a periodic steady state says so.
+  - name: dab-crosscheck
+    description: >-
+      Analytical against simulated values of one operating point, quantity by quantity, with difference,
+      stated tolerance and pass flag (schema aipe-dab-sps-crosscheck/0.1).
+  - name: dab-control-baseline
+    description: >-
+      Compensator coefficients, z-plane margins and closed-loop host-simulation traces (nominal, fault and
+      input-sag scenarios); no firmware and no controller hardware involved.
   - name: dcdc-ccm-design
     description: Duty cycle, inductances, capacitances and inductor current stresses of the small-ripple CCM model.
-dependencies: []
+dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib)
 compatibility: {core: 0.1.x, engineering_state: 0.1.x, integration: mapped}
 tools:
   - id: python
     name: Python
-    capabilities: [dab-sps-analysis, dab-sps-design-sweep, dcdc-ccm-sizing, buck-loss-first-order]
+    capabilities:
+      - dab-sps-analysis
+      - dab-sps-design-sweep
+      - dcdc-ccm-sizing
+      - buck-loss-first-order
+      - averaged-control-analysis
+      - dab-switching-circuit-generation
+      - waveform-analysis-engine
     licence_class: open_source
     optional: false
     interfaces: [cli, python]
     platforms: [linux, windows, macos]
     url: https://www.python.org/
     limitations:
-      - Lossless idealised models; results are analytical references, not simulated or measured values.
+      - The analytical models are lossless idealisations; their results are references, not simulated or measured values.
+      - Python 3.10+. Simulation, sampled-waveform analysis and control design need the sim extra (numpy, h5py, PyYAML).
+  - id: ngspice
+    name: ngspice
+    capabilities: [switching-circuit-simulation, dab-switching-circuit-generation, solver-tool-qualification, waveform-analysis-engine]
+    licence_class: open_source
+    optional: true
+    interfaces: [cli, netlist]
+    platforms: [linux, windows, macos]
+    url: https://ngspice.sourceforge.io/
+    limitations:
+      - >-
+        Executed Level 1 (ideal) and Level 2 (behavioural) DAB models with self-written elements only;
+        manufacturer device models (Level 3) are not executed and none is bundled.
+      - Not installed by pip. A Windows portable build is not on PATH - set AIPE_NGSPICE or AIPE_TOOLS_DIR.
 connectors: []
 validation:
   status: tested
@@ -55,7 +111,23 @@ validation:
     - tests/test_dab_sps_sweep.py
     - tests/test_dcdc.py
     - tests/test_losses.py
-    - tests/test_waveforms.py
+    - tests/test_piecewise.py
+    - tests/test_dab_crosscheck.py
+    - tests/test_dab_ngspice.py
+    - tests/test_dab_level2_ngspice.py
+    - tests/test_dab_spec_netlist.py
+    - tests/test_gating.py
+    - tests/test_control_plant.py
+    - tests/test_control_modulator.py
+    - tests/test_control_controllers.py
+    - tests/test_control_simulate.py
+    - tests/test_control_ngspice.py
+    - tests/test_metrics.py
+    - tests/test_steady_state.py
+    - tests/test_dataset.py
+    - tests/test_rawfile.py
+    - tests/test_sim_cli.py
+    - docs/validation.md
     - tests/test_pareto.py
     - tests/test_json_io.py
     - tests/test_cli.py
@@ -66,6 +138,19 @@ validation:
       negligible magnetising current and no losses; |phi| <= pi/2.
     - ZVS results are necessary current-direction conditions of the lossless model, not charge-based ZVS verification.
     - >-
+      One modulation scheme (single phase shift) and one topology (dual active bridge). The analytical model
+      neglects the magnetising current unless a magnetising inductance is passed - without it, at the 10 kW
+      point with L_m = 1 mH, the simulated secondary switching current is 14 % above the analytical value
+      (docs/validation.md). The design sweep never includes it.
+    - >-
+      Solver tests execute on every push against the ngspice package of the GitHub Ubuntu runner (ngspice 45.2 on 2026-12-01; 42 on Ubuntu 24.04) and CI fails if one is
+      skipped; locally they are skipped when ngspice is absent. The simulated models are Level 1 ideal and
+      Level 2 behavioural with datasheet-sourced or assumed parameters; no manufacturer SPICE model has been
+      executed and there is no comparison with another simulator or with a measurement.
+    - >-
+      The control baseline is a host-side model on a lossless cycle-averaged plant - no firmware was built,
+      no loop gain was measured, and the loop margins are model margins.
+    - >-
       CCM sizing uses the small-ripple approximation with ESR/ESL neglected; the buck loss estimate omits
       gate drive, Coss, reverse recovery, dead time and core loss.
     - The design-space sweep screens the electrical operating point only; losses, magnetics, thermal behaviour and cost are not modelled.
@@ -73,4 +158,13 @@ validation:
       Mapping of results into Core engineering state is performed by the AIPE-Workflows adapter; this
       package emits unit-tagged quantities, not engineering-state documents.
     - Thermal models formerly under pea.thermal are provided by AIPE-Thermal-Design (aipe_thermal), not by this package.
-documentation: [README.md, AGENTS.md, docs/models.md, docs/migration.md, CHANGELOG.md]
+documentation:
+  - README.md
+  - AGENTS.md
+  - docs/models.md
+  - docs/dab-simulation-models.md
+  - docs/dab-control.md
+  - docs/waveform-dataset.md
+  - docs/validation.md
+  - docs/migration.md
+  - CHANGELOG.md
