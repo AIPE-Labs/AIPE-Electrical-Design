@@ -143,7 +143,7 @@ validation:
       point with L_m = 1 mH, the simulated secondary switching current is 14 % above the analytical value
       (docs/validation.md). The design sweep never includes it.
     - >-
-      Solver tests execute on every push against the Ubuntu ngspice package (ngspice 42) and CI fails if one is
+      Solver tests execute on every push against the ngspice package of the GitHub Ubuntu runner (ngspice 45.2 on 2026-12-01; 42 on Ubuntu 24.04) and CI fails if one is
       skipped; locally they are skipped when ngspice is absent. The simulated models are Level 1 ideal and
       Level 2 behavioural with datasheet-sourced or assumed parameters; no manufacturer SPICE model has been
       executed and there is no comparison with another simulator or with a measurement.

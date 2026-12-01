@@ -10,8 +10,11 @@ Question: now that the analytical model, the switching simulation and the contro
 bridge live in one package, do they agree at the 10 kW point, and where they do not, why?
 
 Setup: Ubuntu 24.04 container, Python 3.13, `apt-get install ngspice` (ngspice 42), `pip install -e ".[dev,sim,plot]"`.
-CI repeats all of it on every push (Python 3.10 to 3.13, ngspice from the Ubuntu package), prints the table below
-into the job summary and fails if a row leaves its tolerance or if any test is skipped.
+CI repeats all of it on every push (Python 3.10 to 3.13, ngspice from the runner's Ubuntu package), prints its own
+table into the job summary and fails if a row leaves its tolerance or if any test is skipped. The CI runner of
+2026-12-01 had ngspice 45.2, not 42: its run of this pull request gave port-2 power 9 996.99 W (-0.030 %),
+series-inductor RMS 13.6780 A (+0.003 %) and secondary switching current 32.5228 A (-0.149 %), with 381 tests
+collected and none skipped. The table below is the ngspice 42 run.
 
 ```sh
 aipe-electrical dab-sim crosscheck --out runs/crosscheck      # also: python -m pytest -s tests/test_dab_crosscheck.py
