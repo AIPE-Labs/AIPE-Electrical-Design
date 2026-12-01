@@ -204,7 +204,9 @@ def cmd_crosscheck(args: argparse.Namespace) -> int:
     from aipe_electrical.topologies.dab.crosscheck import crosscheck_operating_point, format_crosscheck_table
 
     spec = _load_spec(args.spec)
-    report = crosscheck_operating_point(spec, args.out, ngspice=args.ngspice, cycles=args.cycles)
+    report = crosscheck_operating_point(
+        spec, args.out, ngspice=args.ngspice, cycles=args.cycles, include_magnetising=not args.neglect_magnetising
+    )
     sys.stdout.write(format_crosscheck_table(report))
     print(
         json.dumps(
@@ -265,6 +267,11 @@ def add_commands(commands: argparse._SubParsersAction) -> None:
     p.add_argument("--out", required=True)
     p.add_argument("--ngspice")
     p.add_argument("--cycles", type=int, default=12)
+    p.add_argument(
+        "--neglect-magnetising",
+        action="store_true",
+        help="compare against the analytical model without magnetising current (wider tolerance on secondary rows)",
+    )
     p.set_defaults(sim_func=cmd_crosscheck)
 
     control = commands.add_parser(

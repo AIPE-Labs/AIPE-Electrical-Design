@@ -55,6 +55,17 @@ def report_without_magnetising_current(tmp_path_factory) -> dict:
     return result
 
 
+@pytest.fixture(scope="module")
+def report_neglecting_magnetising(tmp_path_factory) -> dict:
+    """Same run, compared with the analytical model that has no magnetising current."""
+    info = locate_ngspice()
+    if info is None:
+        pytest.skip("ngspice not found (set AIPE_NGSPICE or AIPE_TOOLS_DIR)")
+    return crosscheck_operating_point(
+        out_dir=tmp_path_factory.mktemp("dab_crosscheck_neglect"), ngspice=info, include_magnetising=False
+    )
+
+
 def _row(report: dict, name: str) -> dict:
     return next(r for r in report["rows"] if r["quantity"] == name)
 
@@ -77,11 +88,13 @@ def test_run_is_a_valid_steady_state_and_every_quantity_is_within_tolerance(repo
     ]
     assert not outside, outside
     assert report["all_within_tolerance"] is True
+    assert report["max_abs_relative_difference"] < 0.005
 
 
 def test_analytical_column_is_the_published_benchmark(report):
     assert _row(report, "power_port2")["analytical"] == pytest.approx(10_000.0, rel=1e-12)
     assert _row(report, "series_current_rms_primary")["analytical"] == pytest.approx(13.6775, abs=5e-5)
+    assert _row(report, "secondary_current_peak")["analytical"] == pytest.approx(28.5714 + 4.0, abs=5e-5)
     assert _row(report, "series_current_peak_primary")["analytical"] == pytest.approx(14.2857, abs=5e-5)
     assert _row(report, "dc_current_port2")["analytical"] == pytest.approx(25.0, rel=1e-12)
 
@@ -98,19 +111,40 @@ def test_differences_have_the_sign_the_netlist_non_idealities_predict(report):
     assert abs(_row(report, "phase_shift_deg")["difference"]) < 0.05
 
 
-def test_magnetising_current_explains_the_secondary_side_differences(report):
+def test_magnetising_current_is_in_the_analytical_model_and_its_neglect_is_reported(report):
     """Default L_m = 1 mH: i_m peaks at n V2 T / (4 L_m) = 2 A (primary), 4 A (secondary)."""
-    # The analytical model has no magnetising current at all.
+    assert report["analytical_magnetising_inductance_H"] == pytest.approx(1e-3)
     i_m_secondary = report["simulation"]["non_idealities"]["magnetising_current_peak_primary_A"] * 2.0
     assert i_m_secondary == pytest.approx(4.0, rel=1e-12)
-    # At the secondary switching instant i_m is at its extreme and adds to the commutated current.
-    assert _row(report, "secondary_switching_current")["difference"] == pytest.approx(i_m_secondary, rel=0.05)
-    assert _row(report, "secondary_current_peak")["difference"] == pytest.approx(i_m_secondary, rel=0.05)
     for name in MAGNETISING_AFFECTED:
         row = _row(report, name)
-        assert row["magnetising_current_allowance_relative"] > 0 and row["within_tolerance"], name
+        # With L_m in the analytical model these rows need no allowance and agree like the others.
+        assert row["magnetising_current_allowance_relative"] == 0.0 and row["within_tolerance"], name
+        assert abs(row["relative_difference"]) < 0.005, name
+    # What a model without magnetising current would have said: 4 A less where the secondary bridge switches.
+    switching = _row(report, "secondary_switching_current")
+    assert switching["analytical"] - switching["analytical_without_magnetising_current"] == pytest.approx(4.0, rel=1e-9)
+    assert switching["simulated"] / switching["analytical_without_magnetising_current"] - 1 == pytest.approx(
+        0.138, abs=0.01
+    )
+    peak = _row(report, "secondary_current_peak")
+    assert peak["simulated"] / peak["analytical_without_magnetising_current"] - 1 == pytest.approx(0.142, abs=0.01)
     # The series inductor current is on the other side of the magnetising branch and is not affected.
     assert abs(_row(report, "series_current_rms_primary")["relative_difference"]) < 1e-3
+    assert "Without magnetising current it gives" in format_crosscheck_table(report)
+
+
+def test_against_the_model_without_magnetising_current_the_tolerance_is_the_stated_bound(report_neglecting_magnetising):
+    r = report_neglecting_magnetising
+    assert r["analytical_magnetising_inductance_H"] is None and r["all_within_tolerance"] is True
+    for name in MAGNETISING_AFFECTED:
+        row = _row(r, name)
+        assert row["tolerance_relative"] == pytest.approx(
+            row["tolerance_base_relative"] + row["magnetising_current_allowance_relative"]
+        )
+        assert row["magnetising_current_allowance_relative"] > 0.1, name
+    assert _row(r, "secondary_switching_current")["difference"] == pytest.approx(4.0, rel=0.05)
+    assert _row(r, "secondary_current_rms")["relative_difference"] == pytest.approx(0.021, abs=0.003)
 
 
 def test_with_a_negligible_magnetising_current_every_row_meets_its_base_tolerance(report_without_magnetising_current):

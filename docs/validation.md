@@ -22,40 +22,47 @@ Netlist: Level 1 (ideal switches with R_on = 1 mOhm, antiparallel diodes, primar
 magnetising inductance 1 mH, 10 ns gate edges, stiff DC ports), 12 cycles from the analytical initial current,
 maximum step T/400; the run is a valid periodic steady state.
 
-| Quantity | Analytical | Simulated | Difference | Difference (%) | Tolerance (%) |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| Power drawn from port 1 | 10 000 W | 10 002.0 W | +2.0 W | +0.020 | 1 |
-| Power delivered to port 2 | 10 000 W | 9 996.75 W | -3.25 W | -0.032 | 1 |
-| DC current, port 1 | 12.5 A | 12.5025 A | +0.0025 A | +0.020 | 1 |
-| DC current, port 2 | 25 A | 24.9919 A | -0.0081 A | -0.032 | 1 |
-| Series-inductor current, RMS | 13.6775 A | 13.6779 A | +0.0004 A | +0.003 | 1 |
-| Series-inductor current, peak | 14.2857 A | 14.3154 A | +0.030 A | +0.208 | 2 |
-| Transformer primary current i_s/n, RMS | 13.6775 A | 13.9644 A | +0.287 A | +2.098 | 1 + 14.6 |
-| Secondary current, RMS | 27.3551 A | 27.9289 A | +0.574 A | +2.098 | 1 + 14.6 |
-| Secondary current, peak | 28.5714 A | 32.6284 A | +4.06 A | +14.199 | 2 + 14 |
-| Primary switching current (i_L at the rising edge of v_ab) | -14.2857 A | -14.2616 A | +0.024 A | +0.169 | 3 |
-| Secondary switching current (i_s at the rising edge of v_cd) | 28.5714 A | 32.5218 A | +3.95 A | +13.826 | 3 + 14 |
-| Phase shift | 22.5 deg | 22.5000 deg | -2e-7 deg | 0.000 | 0.5 |
+The analytical column is the model with the circuit's magnetising inductance (L_m = 1 mH, `l_magnetising`,
+[models.md](models.md) §1.7); the last column is what the model says without it.
+
+| Quantity | Analytical | Simulated | Difference | Difference (%) | Tolerance (%) | Analytical without L_m |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Power drawn from port 1 | 10 000 W | 10 002.0 W | +2.0 W | +0.020 | 1 | same |
+| Power delivered to port 2 | 10 000 W | 9 996.75 W | -3.25 W | -0.032 | 1 | same |
+| DC current, port 1 | 12.5 A | 12.5025 A | +0.0025 A | +0.020 | 1 | same |
+| DC current, port 2 | 25 A | 24.9919 A | -0.0081 A | -0.032 | 1 | same |
+| Series-inductor current, RMS | 13.6775 A | 13.6779 A | +0.0004 A | +0.003 | 1 | same |
+| Series-inductor current, peak | 14.2857 A | 14.3154 A | +0.030 A | +0.208 | 2 | same |
+| Transformer primary current i_s/n, RMS | 13.9627 A | 13.9644 A | +0.0018 A | +0.013 | 1 | 13.6775 A (simulation +2.10 %) |
+| Secondary current, RMS | 27.9253 A | 27.9289 A | +0.0036 A | +0.013 | 1 | 27.3551 A (simulation +2.10 %) |
+| Secondary current, peak | 32.5714 A | 32.6284 A | +0.057 A | +0.175 | 2 | 28.5714 A (simulation +14.20 %) |
+| Primary switching current (i_L at the rising edge of v_ab) | -14.2857 A | -14.2616 A | +0.024 A | +0.169 | 3 | same |
+| Secondary switching current (i_s at the rising edge of v_cd) | 32.5714 A | 32.5218 A | -0.050 A | -0.153 | 3 | 28.5714 A (simulation +13.83 %) |
+| Phase shift | 22.5 deg | 22.5000 deg | -2e-7 deg | 0.000 | 0.5 | same |
 
 Reading it:
 
-- **Powers, DC currents and the series-inductor current agree within 0.21 %.** The 5.3 W between the two port
-  powers is the conduction loss the netlist has and the analytical model does not (13.68 A RMS in 20 mOhm is
-  3.7 W; the rest is in the switches).
-- **The secondary-side currents do not agree, and the reason is the magnetising current.** The analytical
-  model has an ideal transformer, so its secondary current is n times the series current. The netlist has
-  L_m = 1 mH, whose triangular current peaks at n V2 T / (4 L_m) = 2 A on the primary, 4 A on the secondary,
-  and is at its extreme when the secondary bridge switches. It adds 4.0 A (14 %) to the secondary peak and
-  switching currents and 2.1 % to the RMS. The series inductor sits on the other side of the magnetising
-  branch and does not carry it. For these four rows the tolerance is the base tolerance plus the magnetising
-  peak relative to the analytical value, which is a bound (a current metric cannot move by more than the peak
-  of what is added), not a fit.
-- With L_m = 1 H (magnetising current 2 mA) the same run agrees within 0.23 % in every row
-  (`test_with_a_negligible_magnetising_current_every_row_meets_its_base_tolerance`). The netlist then is the
-  circuit of the analytical model, apart from 5 W of loss.
-- Consequence for users of the analytical model: its secondary ZVS current-direction statement is made
-  without the magnetising current. At this point the magnetising current helps (more current at the switching
-  instant); the model does not tell how much, and it has no charge balance at all.
+- **With the magnetising inductance in the analytical model, every quantity agrees within 0.21 %.** The 5.3 W
+  between the two port powers is the conduction loss the netlist has and the analytical model does not
+  (13.68 A RMS in 20 mOhm is 3.7 W; the rest is in the switches).
+- **Without it, the secondary-side currents are wrong by up to 14 %.** The magnetising current is a triangle
+  with the peak n V2 T / (4 L_m) = 2 A on the primary, 4 A on the secondary, at its extreme when the secondary
+  bridge switches. Neglecting it understates the secondary peak and switching currents by 4.0 A (14 %) and
+  the RMS by 2.1 %. These are the quantities that decide the secondary bridge's switching condition, so a
+  design decision about them should not be taken from the model without L_m. The series inductor sits on
+  the other side of the magnetising branch and does not carry it, which is why the powers and the
+  series-inductor rows are the same with and without.
+- `aipe-electrical dab-sim crosscheck --neglect-magnetising` compares against the model without L_m; the four
+  affected rows then get their base tolerance plus the magnetising peak relative to the analytical value
+  (about 15 %), which is a bound (a current metric cannot move by more than the peak of what is added), not a
+  fit. With L_m = 1 H in the netlist (2 mA) the model without L_m agrees within 0.23 % in every row.
+- **The 14 % is a property of the L_m = 1 mH assumed in the circuit specification, not of the designed
+  transformer.** The field simulation of the designed transformer recorded by AIPE-Workflows v0.3.0 gives
+  5.18 mH magnetising and 1.48 uH leakage inductance; feeding those back into the circuit is the Workflows
+  `reconcile` step and is not part of this cross-check. With 5.18 mH the magnetising peak would be 0.39 A
+  on the primary (computed from the formula above, not simulated here).
+- The analytical model still has no charge balance: with or without L_m its ZVS statement is a
+  current-direction condition.
 
 The power law of the control plant, which since this release is the analytical model's, at three phase shifts
 (`aipe-electrical dab-control verify`, T/200):
@@ -72,14 +79,14 @@ The move itself: the Level 2 run of the Workflows specification gives the same n
 its generator comment line only, so its SHA-256 changed; `tests/test_dab_level2_ngspice.py` checks that
 restoring that line restores the recorded hash.
 
-Tests: 368 collected with the `sim` extra and ngspice, 24 of them execute the solver, none skipped. Without the
-extra, 149 analytical tests run on the standard library alone. Before the move: 119 here, 243 in
+Tests: 381 collected with the `sim` extra and ngspice, 25 of them marked as solver tests, none skipped. Without the
+extra, 161 analytical tests run on the standard library alone. Before the move: 119 here, 243 in
 AIPE-Simulation-Skills (one of them always skipped: its cross-check against this repository's model, which now runs).
 
 What this does and does not establish:
 
-- The analytical model and the ideal switching simulation describe the same circuit, to 0.2 % where they
-  should and with an explained, bounded difference where the analytical model leaves something out.
+- The analytical model and the ideal switching simulation describe the same circuit to 0.21 %, once the
+  analytical model is given the magnetising inductance; the size of the error without it is recorded.
 - Both were written in this project. Agreement between them rules out errors in one that the other does not
   share (signs, factors of n, time origin, RMS integration); it is not evidence that either describes hardware.
 - The Level 2 behavioural model is not compared with the analytical model at a tolerance: it has 200 ns dead

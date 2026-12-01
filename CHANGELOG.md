@@ -113,13 +113,27 @@ The package `aipe_electrical.converters` no longer exists.
 - `topologies.dab.crosscheck.crosscheck_operating_point` and `aipe-electrical dab-sim crosscheck`: one
   operating point, analytical against simulated, quantity by quantity (port powers and DC currents, series
   and secondary current RMS and peak, both switching currents, phase shift) with difference, stated tolerance
-  and pass flag; report schema `aipe-dab-sps-crosscheck/0.1`. Rows on the transformer side of the magnetising
-  branch get their base tolerance plus the magnetising-current peak, a bound the analytical model cannot
-  beat because it has no magnetising current.
-- `tests/test_dab_crosscheck.py` (8 tests, 6 of them executing ngspice) for the 10 kW point. Measured: port
-  powers within 0.04 %, series-inductor RMS within 0.01 %, peak and primary switching current within 0.21 %;
-  secondary peak and switching currents 14 % above the analytical values with L_m = 1 mH, within 0.23 % with
-  L_m = 1 H. Full table in `docs/validation.md`.
+  and pass flag; report schema `aipe-dab-sps-crosscheck/0.1`. The analytical model is evaluated with the
+  specification's magnetising inductance; rows it affects also report the value without it.
+  `--neglect-magnetising` (`include_magnetising=False`) compares against the model without, with the base
+  tolerance plus the magnetising-current peak as a stated bound on those rows.
+- Optional magnetising inductance in the analytical model: `SpsOperatingPoint(..., l_magnetising=L_m)`,
+  JSON key `l_magnetising_H`, flag `--l-magnetising` on `dab-sps analyse` and `dab-sps waveform`. It is
+  placed across the transformer primary on the transformer side of the series inductance (where the netlist
+  has it) and changes only the secondary-side currents: `secondary_current_rms`, `secondary_current_peak`,
+  `secondary_switching_current` and the secondary ZVS current-direction flag; new functions
+  `magnetising_current_at`, `magnetising_current_peak`, `secondary_current_breakpoints`,
+  `secondary_current_rms`, `secondary_current_peak`. Without it every result and report is byte-identical
+  to 0.2.0 (`docs/models.md` §1.7).
+- `tests/test_dab_crosscheck.py` (10 tests) for the 10 kW point. Measured with ngspice 42: every quantity
+  within 0.21 % of the analytical model with L_m (port powers 0.03 %, series-inductor RMS 0.003 %, secondary
+  RMS 0.013 %, secondary peak 0.18 %, secondary switching current 0.15 %). Without L_m in the analytical
+  model the simulated secondary peak and switching currents are 14 % (4 A) and the secondary RMS 2.1 %
+  above it. Full table in `docs/validation.md`.
+- The cross-check point uses the values of the circuit specification (L_m = 1 mH, no leakage split), not
+  the values of the designed transformer: the field simulation recorded by AIPE-Workflows v0.3.0 gives
+  5.18 mH magnetising and 1.48 uH leakage inductance, and feeding those back is the Workflows `reconcile`
+  step. The 14 % is therefore a property of the assumed 1 mH, not of the design.
 - Generic packages `aipe_electrical.ngspice`, `aipe_electrical.waveforms` (`dataset`, `metrics`,
   `steady_state`, `plots` next to the existing exact `piecewise` metrics) and `aipe_electrical.control`.
 - Optional extras `sim` (numpy, h5py, PyYAML) and `plot` (matplotlib). The analytical models, the netlist
@@ -151,8 +165,8 @@ The package `aipe_electrical.converters` no longer exists.
 
 ### Limits that remain
 
-One topology and one modulation scheme. The analytical model has no dead time, no loss, no magnetising
-current and no charge-based ZVS check; the simulation has dead time, output capacitance and loss only in the
+One topology and one modulation scheme. The analytical model has no dead time, no loss and no charge-based
+ZVS check, and it has a magnetising current only when given `l_magnetising` (never in the design sweep); the simulation has dead time, output capacitance and loss only in the
 behavioural Level 2 model, without manufacturer device models; the control baseline is a host-side model with
 no firmware behind it. See `README.md` and `docs/models.md` §1.5.
 

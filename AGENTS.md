@@ -36,9 +36,9 @@ aipe-electrical --version
 
 | Command | Required keys (flag) | Optional keys | Result |
 | --- | --- | --- | --- |
-| `dab-sps analyse` | `v1_V` (`--v1`), `v2_V` (`--v2`), `turns_ratio_np_ns`, `f_sw_Hz` (`--f-sw`), `l_series_total_H` (`--l-series-total`), exactly one of `power_W` (`--power`), `phi_deg`, `phi_rad` | — | Operating-point report (below) |
+| `dab-sps analyse` | `v1_V` (`--v1`), `v2_V` (`--v2`), `turns_ratio_np_ns`, `f_sw_Hz` (`--f-sw`), `l_series_total_H` (`--l-series-total`), exactly one of `power_W` (`--power`), `phi_deg`, `phi_rad` | `l_magnetising_H` (`--l-magnetising`; default: magnetising current neglected) | Operating-point report (below) |
 | `dab-sps design` | `v1_V`, `v2_V`, `power_W`, `f_sw_Hz`, one of `phi_deg`, `phi_rad` | `turns_ratio_np_ns` (default V1/V2) | Flat report with `series_inductance_total_H` sized for the power, current stresses in `..._A` keys |
-| `dab-sps waveform` | as `analyse` | `samples_per_period` (`--samples`, 400), `origin` (`rising_edge` or `centre`) | Arrays `time_s`, `v_ab_V`, `v_cd_referred_V`, `v_L_V`, `i_L_A` |
+| `dab-sps waveform` | as `analyse` | `l_magnetising_H`, `samples_per_period` (`--samples`, 400), `origin` (`rising_edge` or `centre`) | Arrays `time_s`, `v_ab_V`, `v_cd_referred_V`, `v_L_V`, `i_L_A`; with `l_magnetising_H` also `i_m_A`, `i_s_A` |
 | `dab-sps sweep` | `v1_V`, `v2_V`, `power_W`, lists `f_sw_Hz`, `turns_ratio_np_ns`, `l_series_total_H` (comma-separated on the command line) | `require_zvs_current_direction`, `pareto_objectives` (`--pareto`; `i_rms_primary`, `i_peak_primary`, `abs_phase_shift`, `power_headroom`) | `points` (feasible combinations) and, if asked, `pareto_front`. Screening only: no loss, magnetic or thermal model |
 | `dcdc <buck\|boost\|buck-boost\|sepic\|cuk>` | `v_in_V`, `v_out_V`, `i_out_A`, `f_sw_Hz` | `ripple_current_fraction` (0.3), `ripple_voltage_fraction` (0.01), `coupling_ripple_fraction` (0.05) | `duty`, `inductors[]`, `capacitors[]` in SI |
 | `buck-losses` | `v_in_V`, `v_out_V`, `i_out_A`, `f_sw_Hz`, `r_ds_on_high_ohm`, `r_dcr_ohm`, `t_rise_s`, `t_fall_s`, one of `r_ds_on_low_ohm`, `v_f_diode_V` | `ripple_current_pp_A` (0) | Loss breakdown in W and `efficiency` (0..1) |
@@ -63,6 +63,14 @@ waveform_breakpoints_rising_edge_origin[]   {"t": s, "i_L": A}
 ```
 
 `model_version` is the package version that produced the report; record it with the result.
+
+`l_magnetising_H` (optional, primary referred) places a magnetising inductance across the
+transformer primary, on the transformer side of the series inductance. Power, phase shift and
+every series-inductor quantity stay as they are; `secondary_current_rms`, `secondary_current_peak`,
+`secondary_switching_current`, its primary-referred value and the secondary ZVS flag then include
+the magnetising current, and the report gains `inputs.magnetising_inductance_primary_referred`
+and `derived.magnetising_current_peak_primary`. Without the key the report is exactly that of
+v0.2.0. `dab-sps design` and `dab-sps sweep` ignore the key.
 
 ## Worked example (the AIPE 10 kW DAB)
 
@@ -103,7 +111,7 @@ gives `error: ...` on stderr and status 1.
 | `dab-sim netlist [--spec F] [--out F]` | generates the ngspice netlist (no solver, no extra needed for JSON specs) | netlist text | 0 |
 | `dab-sim run --out DIR [--spec F] [--analytic-start] [--cycles N]` | executes the circuit and writes the run directory | JSON brief: `run_dir`, `succeeded`, `valid`, `status`, `messages`, `spec_sha256`, `p_in_W`, `p_out_W`, `i_L_rms_A` | 0 valid periodic steady state, 1 solver failed, 2 solver completed but the result is not valid |
 | `dab-sim analyse --run DIR` | recomputes `summary.json` of a stored run | JSON `valid`, `status`, `steady_state` | 0 valid, 2 not valid |
-| `dab-sim crosscheck --out DIR [--spec F] [--cycles N]` | runs the circuit and compares it with the analytical SPS model | Markdown table, then JSON `valid`, `status`, `all_within_tolerance`, `max_abs_relative_difference`, `report` | 0 valid and every quantity inside its tolerance, 1 solver failed, 2 otherwise |
+| `dab-sim crosscheck --out DIR [--spec F] [--cycles N] [--neglect-magnetising]` | runs the circuit and compares it with the analytical SPS model | Markdown table, then JSON `valid`, `status`, `all_within_tolerance`, `max_abs_relative_difference`, `report` | 0 valid and every quantity inside its tolerance, 1 solver failed, 2 otherwise |
 | `dab-control design [--design F]` | designs the current and voltage loops | JSON `design_sha256`, `design`, `controllers` (coefficients, crossover, margins) | 0 both loops stable, 2 otherwise |
 | `dab-control simulate --out DIR [--design F] [--scenario nominal\|fault\|input_sag] [--no-figure]` | closed-loop host simulation | JSON brief: loops, per-scenario `final_mode`, `trips`, `figure` | 0 |
 | `dab-control verify --out DIR [--phi DEG ...]` | power law of the control plant against ngspice Level 1 runs | Markdown table, then JSON `all_valid`, `max_abs_rel_err_p2`, `report` | 0 all runs valid, 1 otherwise |
@@ -120,7 +128,10 @@ reported as `not_steady_state`.
 `crosscheck.json` (schema `aipe-dab-sps-crosscheck/0.1`): `operating_point`, `simulation`
 (status, solver version, hashes, the netlist's non-idealities) and `rows[]`, one per quantity:
 `quantity`, `unit`, `analytical`, `simulated`, `difference`, `relative_difference`,
-`tolerance_relative`, `within_tolerance`, `note`. The same table is in `crosscheck.md`.
+`tolerance_relative`, `within_tolerance`, `note`, and for the secondary-side currents
+`analytical_without_magnetising_current`. The analytical column uses the specification's
+magnetising inductance (`analytical_magnetising_inductance_H`) unless `--neglect-magnetising` is
+given. The same table is in `crosscheck.md`.
 
 From Python the same functions are `aipe_electrical.topologies.dab.run.run_dab`,
 `...dab.crosscheck.crosscheck_operating_point`, `...dab.control_baseline.design_controllers` and
@@ -132,7 +143,8 @@ centre of the primary positive half-cycle (`origin="centre"` in the analytical f
 ## Not provided
 
 - Modulation schemes other than single phase shift; topologies other than the dual active bridge.
-- In the analytical model: losses, dead time, magnetising current, charge-based ZVS. The Level 2
+- In the analytical model: losses, dead time, charge-based ZVS; the magnetising current only when
+  `l_magnetising_H` is given, and never in `design` and `sweep`. The Level 2
   simulation has dead time, output capacitance and losses, with behavioural (not manufacturer)
   device models.
 - Manufacturer SPICE models, comparison with another simulator, measurements, firmware.

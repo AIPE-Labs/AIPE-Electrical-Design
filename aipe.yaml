@@ -139,8 +139,9 @@ validation:
     - ZVS results are necessary current-direction conditions of the lossless model, not charge-based ZVS verification.
     - >-
       One modulation scheme (single phase shift) and one topology (dual active bridge). The analytical model
-      neglects the magnetising current - at the 10 kW point with L_m = 1 mH the simulated secondary switching
-      current is 14 % above the analytical value (docs/validation.md).
+      neglects the magnetising current unless a magnetising inductance is passed - without it, at the 10 kW
+      point with L_m = 1 mH, the simulated secondary switching current is 14 % above the analytical value
+      (docs/validation.md). The design sweep never includes it.
     - >-
       Solver tests execute on every push against the Ubuntu ngspice package (ngspice 42) and CI fails if one is
       skipped; locally they are skipped when ngspice is absent. The simulated models are Level 1 ideal and

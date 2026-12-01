@@ -46,6 +46,8 @@ def _optional_number(payload: Mapping[str, Any], key: str, default: float) -> fl
 def sps_operating_point_from_dict(payload: Mapping[str, Any]) -> tuple[dab_sps.SpsOperatingPoint, str]:
     """Build an operating point; the phase shift comes from exactly one of ``phi_rad``, ``phi_deg`` or ``power_W``.
 
+    The optional key ``l_magnetising_H`` adds a magnetising inductance (see :mod:`aipe_electrical.topologies.dab.sps`).
+
     Returns ``(operating_point, phase_shift_source)`` where the source is ``"phi_rad"``,
     ``"phi_deg"`` or ``"solved for power_W"``.
     """
@@ -59,13 +61,16 @@ def sps_operating_point_from_dict(payload: Mapping[str, Any]) -> tuple[dab_sps.S
         "f_sw": _number(payload, "f_sw_Hz"),
         "l_series_total": _number(payload, "l_series_total_H"),
     }
+    # Optional: magnetising inductance, primary referred. It does not change the power or the phase shift.
+    l_m = _number(payload, "l_magnetising_H") if payload.get("l_magnetising_H") is not None else None
     key = given[0]
     if key == "phi_rad":
-        return dab_sps.SpsOperatingPoint(**circuit, phi_rad=_number(payload, key)), "phi_rad"
+        return dab_sps.SpsOperatingPoint(**circuit, phi_rad=_number(payload, key), l_magnetising=l_m), "phi_rad"
     if key == "phi_deg":
-        return dab_sps.SpsOperatingPoint(**circuit, phi_rad=math.radians(_number(payload, key))), "phi_deg"
+        phi = math.radians(_number(payload, key))
+        return dab_sps.SpsOperatingPoint(**circuit, phi_rad=phi, l_magnetising=l_m), "phi_deg"
     phi = dab_sps.phase_shift_for_power(**circuit, p=_number(payload, "power_W"))
-    return dab_sps.SpsOperatingPoint(**circuit, phi_rad=phi), "solved for power_W"
+    return dab_sps.SpsOperatingPoint(**circuit, phi_rad=phi, l_magnetising=l_m), "solved for power_W"
 
 
 def analyse_sps(payload: Mapping[str, Any]) -> dict:

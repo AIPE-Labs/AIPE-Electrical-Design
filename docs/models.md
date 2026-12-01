@@ -94,7 +94,7 @@ against its own ngspice models at the 10 kW point ([validation.md](validation.md
 
 | Not in the model | Consequence |
 | --- | --- |
-| Magnetising current | The transformer and secondary currents are `n i_L` here. With L_m = 1 mH the simulated secondary peak and switching currents are 14 % (4 A) higher; the series-inductor current, the port powers and the primary switching current are not affected (below 0.3 %). |
+| Magnetising current (when `l_magnetising` is not given, §1.7) | The transformer and secondary currents are `n i_L`. With L_m = 1 mH the simulated secondary peak and switching currents are 14 % (4 A) higher and the secondary RMS 2.1 % higher; the series-inductor current, the port powers and the primary switching current are not affected (below 0.3 %). |
 | Conduction loss | Port-2 power 0.03 % low in the Level 1 simulation (20 mΩ series resistance, 1 mΩ switches); about 1.4 % total loss in the behavioural Level 2 model. |
 | Dead time, output capacitance | No charge-based ZVS check: §1.4 is a current-direction condition only. Dead time also shifts the transferred power at a fixed phase shift; only the Level 2 simulation shows it. |
 | Other modulation schemes | Single phase shift only; extended, dual and triple phase shift are not modelled. |
@@ -115,6 +115,32 @@ against its own ngspice models at the 10 kW point ([validation.md](validation.md
 
 Reproduced by `tests/test_dab_sps.py`, `tests/test_json_io.py` and `tests/test_cli.py`, and compared with
 the executed ngspice run of the same point by `tests/test_dab_crosscheck.py`.
+
+### 1.7 Optional magnetising inductance
+
+`SpsOperatingPoint(..., l_magnetising=L_m)` (primary referred; JSON key `l_magnetising_H`) adds the magnetising
+branch across the transformer primary, **on the transformer side of the whole series inductance**: the T-model
+with all leakage on the primary side, which is also where the netlist generator puts it for the external and
+primary-leakage inductance. There the branch sees the stiff square wave V2', so
+
+    i_m(t) = −I_m,pk + (V2'/L_m)·(t − t_φ)   for t_φ ≤ t ≤ t_φ + T/2,   I_m,pk = V2'·T / (4·L_m)
+
+and the mirrored fall in the other half period: a zero-mean triangle crossing zero at the centre of each v_cd
+half-cycle. Consequences, all exact within the model:
+
+- i_L, P, P_max, the phase shift for a power and the primary switching current do not change (the series
+  inductor still sees v_ab − V2'); i_m is reactive, mean(v_cd·i_s) is still P.
+- The secondary current is i_s = n·(i_L − i_m). It shares the breakpoints of i_L (i_m only changes slope at
+  the v_cd edges), so its RMS and peak are again exact integrals (`secondary_current_rms`, `_peak`).
+- At the rising edge of v_cd, i_m = −I_m,pk, so the secondary switching current is n·(i_L(t_φ) + I_m,pk): the
+  magnetising current helps the secondary current-direction condition. The classical limits of §1.4
+  (`zvs_phase_shift_limits`) are still those without magnetising current.
+
+Benchmark with L_m = 1 mH: I_m,pk = 2 A; secondary switching and peak current 2·(100/7 + 2) = 32.571 A (28.571 A
+without); secondary RMS 27.925 A (27.355 A without). The executed ngspice run gives 32.52 A, 32.63 A and 27.929 A
+([validation.md](validation.md)). With secondary-side leakage the placement is an approximation. The default
+(`l_magnetising=None`) reproduces the model of §1.1–1.6 and its report exactly; the design sweep (§4) does not
+use a magnetising inductance.
 
 ## 2. CCM DC-DC sizing — `aipe_electrical.analysis.dcdc`
 

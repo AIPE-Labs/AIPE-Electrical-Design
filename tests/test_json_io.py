@@ -102,3 +102,25 @@ def test_dcdc_designs_and_buck_losses():
         }
     )
     assert loss["total_loss"] == pytest.approx(0.834667, abs=1e-6)
+
+
+def test_optional_magnetising_inductance_key():
+    base = {
+        "v1_V": 800,
+        "v2_V": 400,
+        "turns_ratio_np_ns": 2,
+        "f_sw_Hz": 100e3,
+        "l_series_total_H": 35e-6,
+        "power_W": 10e3,
+    }
+    plain = json_io.analyse_sps(base)
+    with_lm = json_io.analyse_sps({**base, "l_magnetising_H": 1e-3})
+    assert json_io.analyse_sps({**base, "l_magnetising_H": None}) == plain
+    assert with_lm["derived"]["power"] == plain["derived"]["power"]
+    assert with_lm["inputs"]["phase_shift"] == plain["inputs"]["phase_shift"]
+    assert with_lm["derived"]["secondary_switching_current"]["value"] == pytest.approx(
+        plain["derived"]["secondary_switching_current"]["value"] + 4.0
+    )
+    assert "i_s_A" in json_io.sps_waveform({**base, "l_magnetising_H": 1e-3, "samples_per_period": 8})
+    with pytest.raises(ValueError, match="l_magnetising"):
+        json_io.analyse_sps({**base, "l_magnetising_H": 0})

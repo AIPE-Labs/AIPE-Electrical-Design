@@ -22,10 +22,15 @@ the primary series resistance ``r_series_p`` (20 mOhm default), a switch
 on-resistance (1 mOhm), antiparallel diodes, a finite magnetising inductance
 (1 mH) and 10 ns gate edges. The simulated port-2 power is therefore expected
 slightly below the lossless value, and the transformer and secondary currents
-differ from ``n i_L`` by the magnetising current, which the analytical model
-neglects (the magnetising branch sits on the transformer side of the series
-inductance, so ``i_L`` itself is not affected). The comparison quantifies these
-differences instead of hiding them. Runs start from the analytical series current at the time origin so
+differ from ``n i_L`` by the magnetising current (the magnetising branch sits on
+the transformer side of the series inductance, so ``i_L`` itself is not
+affected). By default the analytical operating point is given the netlist's
+magnetising inductance, which the analytical model places in the same position,
+and every row is held to its base tolerance; each affected row also reports the
+analytical value without magnetising current, so the size of that neglect stays
+visible. With ``include_magnetising=False`` the comparison is made against the
+model without magnetising current and the affected rows get a wider, derived
+tolerance. The comparison quantifies these differences instead of hiding them. Runs start from the analytical series current at the time origin so
 that the periodic state is reached within a few cycles; the steady-state
 detector, not the initial condition, decides whether a run is valid.
 """
@@ -208,11 +213,13 @@ CROSSCHECK_SCHEMA = "aipe-dab-sps-crosscheck/0.1"
 # (T/400), with margin for the solver version; the measured differences are recorded in
 # docs/validation.md and are several times smaller.
 #
-# The rows in MAGNETISING_AFFECTED are currents on the transformer side of the magnetising branch.
-# The analytical model has no magnetising current, the netlist has i_m with the peak
-# n V2 T / (4 L_m) (primary referred). Because |metric(i - i_m) - metric(i)| <= peak(i_m) for the
-# RMS, the peak and an instantaneous value alike, their tolerance is the base tolerance plus that
-# peak divided by the analytical value: a bound, not a fit.
+# The rows in MAGNETISING_AFFECTED are currents on the transformer side of the magnetising branch;
+# the netlist has i_m with the peak n V2 T / (4 L_m) (primary referred). When the analytical model
+# is evaluated with that L_m (the default) they are held to the base tolerance like every other
+# row. When it is evaluated without (include_magnetising=False), their tolerance is the base
+# tolerance plus that peak divided by the analytical value: because
+# |metric(i - i_m) - metric(i)| <= peak(i_m) for the RMS, the peak and an instantaneous value
+# alike, this is a bound, not a fit.
 DEFAULT_TOLERANCES = {
     "power_port1": 0.01,
     "power_port2": 0.01,
@@ -242,9 +249,15 @@ def magnetising_current_peak_primary(spec: DabCircuitSpec) -> float:
     return spec.v2_referred * spec.period / (4 * spec.l_m)
 
 
-def operating_point_of(spec: DabCircuitSpec) -> sps.SpsOperatingPoint:
-    """The analytical operating point described by a circuit specification (total primary-referred inductance)."""
-    return sps.SpsOperatingPoint(spec.v1, spec.v2, spec.n_ratio, spec.f_sw, spec.l_total_primary, spec.phi_rad)
+def operating_point_of(spec: DabCircuitSpec, include_magnetising: bool = False) -> sps.SpsOperatingPoint:
+    """The analytical operating point described by a circuit specification (total primary-referred inductance).
+
+    With ``include_magnetising`` the specification's ``l_m`` becomes the analytical model's magnetising
+    inductance. The model places it on the transformer side of all series inductance, as the netlist does
+    for the external and primary-leakage parts; with secondary leakage (``l_lk_s > 0``) that is an approximation.
+    """
+    l_m = spec.l_m if include_magnetising else None
+    return sps.SpsOperatingPoint(spec.v1, spec.v2, spec.n_ratio, spec.f_sw, spec.l_total_primary, spec.phi_rad, l_m)
 
 
 def _mean_at(ds, name: str, instants: Sequence[float]) -> float | None:
@@ -261,10 +274,13 @@ def crosscheck_operating_point(
     cycles: int = 12,
     max_step_fraction: int = 400,
     tolerances: dict | None = None,
+    include_magnetising: bool = True,
 ) -> dict:
     """Run the switching circuit of ``spec`` and compare it with the analytical SPS model, quantity by quantity.
 
     ``spec`` defaults to the Level 1 benchmark (800 V -> 400 V, n = 2, 100 kHz, 35 uH, 22.5 deg: 10 kW).
+    The analytical model is evaluated with the specification's magnetising inductance unless
+    ``include_magnetising`` is false; rows it affects also carry ``analytical_without_magnetising_current``.
     Returns the report (also written to ``crosscheck.json`` and ``crosscheck.md`` in ``out_dir``); the
     key ``all_within_tolerance`` is true only for a valid steady-state run with every row inside its
     tolerance. Requires ngspice.
@@ -273,7 +289,7 @@ def crosscheck_operating_point(
 
     spec = spec or DabCircuitSpec()
     tol = {**DEFAULT_TOLERANCES, **(tolerances or {})}
-    op = operating_point_of(spec)
+    op = operating_point_of(spec, include_magnetising)
     spec.sim.cycles = cycles
     spec.sim.max_step_fraction = max_step_fraction
     spec.sim.use_initial_conditions = True
@@ -317,7 +333,7 @@ def crosscheck_operating_point(
             "A",
             "simulated: current of the series inductor",
         ),
-        ("transformer_primary_current_rms", "series_current_rms_primary", "A", "simulated: i_s / n = i_L - i_m"),
+        ("transformer_primary_current_rms", "secondary_current_rms", "A", "simulated: i_s / n = i_L - i_m"),
         ("secondary_current_rms", "secondary_current_rms", "A", "simulated: i_s = n (i_L - i_m)"),
         ("secondary_current_peak", "secondary_current_peak", "A", "simulated: i_s = n (i_L - i_m)"),
         (
@@ -335,25 +351,29 @@ def crosscheck_operating_point(
         ("phase_shift_deg", None, "deg", "simulated: from the zero crossings of v_ab and v_cd"),
     ]
     i_m_peak = magnetising_current_peak_primary(spec)
+    neglected = sps.analyse(operating_point_of(spec))["derived"]  # the model without magnetising current
+
+    def value_of(derived: dict, name: str, key: str) -> float:
+        value = derived[key]["value"]
+        return value / spec.n_ratio if name == "transformer_primary_current_rms" else value
+
     rows = []
     for name, key, unit, note in table:
-        expected = op.phi_deg if key is None else analytical[key]["value"]
+        expected = op.phi_deg if key is None else value_of(analytical, name, key)
         actual = simulated.get(name)
         diff = None if actual is None else actual - expected
         rel = _rel(actual, expected)
         allowance = 0.0
+        row = {"quantity": name, "unit": unit, "analytical": expected, "simulated": actual, "difference": diff}
         if name in MAGNETISING_AFFECTED:
-            referred = i_m_peak * (spec.n_ratio if MAGNETISING_AFFECTED[name] == "secondary" else 1.0)
-            allowance = referred / abs(expected)
-            note += f"; tolerance = {tol[name] * 100:g} % + magnetising-current bound {allowance * 100:.3g} %"
+            row["analytical_without_magnetising_current"] = value_of(neglected, name, key)
+            if not include_magnetising:
+                referred = i_m_peak * (spec.n_ratio if MAGNETISING_AFFECTED[name] == "secondary" else 1.0)
+                allowance = referred / abs(expected)
+                note += f"; tolerance = {tol[name] * 100:g} % + magnetising-current bound {allowance * 100:.3g} %"
         limit = tol[name] + allowance
-        rows.append(
+        row.update(
             {
-                "quantity": name,
-                "unit": unit,
-                "analytical": expected,
-                "simulated": actual,
-                "difference": diff,
                 "relative_difference": rel,
                 "tolerance_relative": limit,
                 "tolerance_base_relative": tol[name],
@@ -362,11 +382,13 @@ def crosscheck_operating_point(
                 "note": note,
             }
         )
+        rows.append(row)
     report = {
         "schema": CROSSCHECK_SCHEMA,
         "created_at": dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z"),
         "producer": {"id": "aipe.electrical-design.dab", "version": PACKAGE_VERSION},
         "analytical_model": sps.MODEL_ID,
+        "analytical_magnetising_inductance_H": op.l_magnetising,
         "operating_point": {
             "v1_V": op.v1,
             "v2_V": op.v2,
@@ -431,6 +453,22 @@ def format_crosscheck_table(report: dict) -> str:
                 f"{r['relative_difference'] * 100:+.3f} | {r['tolerance_relative'] * 100:.3g} | {'yes' if r['within_tolerance'] else 'no'} |"
             )
     sim = report["simulation"]
+    l_m = report.get("analytical_magnetising_inductance_H")
+    affected = [
+        r for r in report["rows"] if "analytical_without_magnetising_current" in r and r["simulated"] is not None
+    ]
+    if affected:
+        lines.append("")
+        lines.append(
+            "Analytical model " + (f"with L_m = {l_m:g} H" if l_m else "without magnetising current") + ". "
+            "Without magnetising current it gives: "
+            + "; ".join(
+                f"{r['quantity']} {r['analytical_without_magnetising_current']:.6g} {r['unit']} "
+                f"({(r['simulated'] / r['analytical_without_magnetising_current'] - 1) * 100:+.2f} % in the simulation)"
+                for r in affected
+            )
+            + "."
+        )
     lines.append("")
     non_ideal = sim.get("non_idealities") or {}
     lines.append(

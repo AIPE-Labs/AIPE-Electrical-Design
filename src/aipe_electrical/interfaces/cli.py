@@ -44,6 +44,9 @@ _SPS_PHASE = [
     ("--phi-rad", "phi_rad", "phase shift, radians"),
     ("--power", "power_W", "signed power, W (the phase shift is solved for it)"),
 ]
+_SPS_MAGNETISING = [
+    ("--l-magnetising", "l_magnetising_H", "optional magnetising inductance, primary referred, H (default: neglected)"),
+]
 _SPS_SWEEP_LISTS = [
     ("--f-sw", "f_sw_Hz", "switching frequencies, Hz, comma-separated"),
     ("--turns-ratio-np-ns", "turns_ratio_np_ns", "turns ratios N_p/N_s, comma-separated"),
@@ -114,13 +117,13 @@ def build_parser() -> argparse.ArgumentParser:
     sps_cmd = sps.add_subparsers(dest="sps_command", required=True)
     analyse = sps_cmd.add_parser("analyse", help="operating-point report for given circuit and phase shift or power")
     _add_io(analyse)
-    _add_flags(analyse, _SPS_CIRCUIT + _SPS_PHASE)
+    _add_flags(analyse, _SPS_CIRCUIT + _SPS_PHASE + _SPS_MAGNETISING)
     design = sps_cmd.add_parser("design", help="size the total series inductance for a power at a phase shift")
     _add_io(design)
     _add_flags(design, [f for f in _SPS_CIRCUIT if f[1] != "l_series_total_H"] + _SPS_PHASE)
     waveform = sps_cmd.add_parser("waveform", help="sampled v_ab, n*v_cd, v_L and i_L over one period")
     _add_io(waveform)
-    _add_flags(waveform, _SPS_CIRCUIT + _SPS_PHASE)
+    _add_flags(waveform, _SPS_CIRCUIT + _SPS_PHASE + _SPS_MAGNETISING)
     waveform.add_argument(
         "--samples", dest="samples_per_period", type=int, default=None, help="samples per period (default 400)"
     )
@@ -191,12 +194,12 @@ def _run(args: argparse.Namespace) -> dict:
     if args.command == "dab-sps":
         keys = [key for _, key, _ in _SPS_CIRCUIT + _SPS_PHASE]
         if args.sps_command == "analyse":
-            return json_io.analyse_sps(_payload(args, keys, json_io.SPS_PHASE_KEYS))
+            return json_io.analyse_sps(_payload(args, keys + ["l_magnetising_H"], json_io.SPS_PHASE_KEYS))
         if args.sps_command == "design":
             return json_io.design_sps(_payload(args, keys, ("phi_rad", "phi_deg")))
         if args.sps_command == "sweep":
             return json_io.sps_sweep(_payload(args, keys + ["require_zvs_current_direction", "pareto_objectives"]))
-        payload = _payload(args, keys + ["samples_per_period", "origin"], json_io.SPS_PHASE_KEYS)
+        payload = _payload(args, keys + ["l_magnetising_H", "samples_per_period", "origin"], json_io.SPS_PHASE_KEYS)
         return json_io.sps_waveform(payload)
     if args.command == "dcdc":
         return json_io.dcdc_design(args.topology, _payload(args, [key for _, key, _ in _DCDC]))
