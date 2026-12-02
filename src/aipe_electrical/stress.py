@@ -27,6 +27,7 @@ __all__ = [
     "pieces_of",
     "require_core",
     "stress_scalars",
+    "stress_set",
     "to_waveform",
     "wrap_pieces",
     "write_stress",
@@ -206,6 +207,43 @@ def write_stress(stress, path: str | Path, validate: bool = True) -> Path:
             raise ValueError("Component Stress does not conform to AIPE-Core: " + "; ".join(diagnostics[:10]))
     core.dump(stress, path)
     return path
+
+
+def stress_set(
+    identifier: str,
+    points: Sequence[dict[str, Any]],
+    build: Callable[[dict[str, Any], str], Any],
+    document_id_prefix: str,
+    description: str,
+    weight_basis: str | None = None,
+    as_files: bool = False,
+):
+    """``aipe_core.StressSet`` from design points, shared by the topologies.
+
+    Each point has ``id`` (``member.<name>``), ``role`` and whatever ``build(point, document_id)`` needs to
+    return its ``ComponentStress``; optional ``weight`` and ``description``. With ``as_files`` the members
+    are references (``<name>.json`` next to the set file, written by :func:`write_stress`); otherwise they
+    are embedded. A weight needs a ``weight_basis`` (``"time"`` or ``"energy"``).
+    """
+    core = require_core()
+    members = []
+    for point in points:
+        suffix = point["id"].split(".", 1)[1]
+        document = build(point, f"{document_id_prefix}-{suffix}")
+        reference = {"uri": f"{suffix}.json", "media_type": "application/json", "role": "component-stress"}
+        members.append(
+            core.StressSetMember(
+                point["id"],
+                point["role"],
+                document,
+                point.get("weight"),
+                point.get("description"),
+                reference if as_files else None,
+            )
+        )
+    if any(m.weight is not None for m in members) and weight_basis is None:
+        raise ValueError("weight_basis ('time' or 'energy') is required when a member has a weight")
+    return core.StressSet(identifier, tuple(members), weight_basis, description)
 
 
 # ------------------------------------------------------------------ what a consumer reads

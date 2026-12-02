@@ -371,29 +371,14 @@ def analytical_stress_set(
     (``<member id>.json`` next to the set file, written by :func:`aipe_electrical.stress.write_stress`);
     otherwise they are embedded.
     """
-    core = generic.require_core()
-    members = []
-    for point in points if points is not None else default_design_points(rated):
-        suffix = point["id"].split(".", 1)[1]
-        document = analytical_stress(point["op"], f"stress.dab-sps-{suffix}")
-        reference = {"uri": f"{suffix}.json", "media_type": "application/json", "role": "component-stress"}
-        members.append(
-            core.StressSetMember(
-                point["id"],
-                point["role"],
-                document,
-                point.get("weight"),
-                point.get("description"),
-                reference if as_files else None,
-            )
-        )
-    if any(m.weight is not None for m in members) and weight_basis is None:
-        raise ValueError("weight_basis ('time' or 'energy') is required when a member has a weight")
-    return core.StressSet(
+    return generic.stress_set(
         identifier,
-        tuple(members),
-        weight_basis,
+        points if points is not None else default_design_points(rated),
+        lambda point, name: analytical_stress(point["op"], name),
+        "stress.dab-sps",
         "Dual active bridge, single phase shift: analytical Component Stress at the design's operating points.",
+        weight_basis,
+        as_files,
     )
 
 
