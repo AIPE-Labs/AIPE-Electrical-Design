@@ -26,7 +26,7 @@ ngspice and are skipped locally when it is absent; CI fails if any test is skipp
 | - switching circuit for ngspice | `spec.py`, `gating.py`, `netlist.py`, `run.py`, `waveform_analysis.py`; `tests/test_dab_spec_netlist.py`, `tests/test_gating.py`, `tests/test_dab_ngspice.py`, `tests/test_dab_level2_ngspice.py` |
 | - control | `modulator.py`, `plant.py`, `control_baseline.py`; `tests/test_control_*.py` |
 | - analytical against simulated | `crosscheck.py`; `tests/test_dab_crosscheck.py`, `tests/test_control_ngspice.py` |
-| - Component Stress (AIPE-Core 0.2) | `stress.py`; `tests/test_dab_stress.py`, `tests/test_dab_stress_ngspice.py`, `tests/data/core-0.2.0/` |
+| - Component Stress (AIPE-Core 0.2) | `stress.py`; `tests/test_dab_stress.py`, `tests/test_dab_stress_ngspice.py` (Core's fixtures come from the pinned aipe-core: `aipe_core.example_path`) |
 | Three-phase inverter topology unit | `src/aipe_electrical/topologies/three_phase_inverter/` |
 | - switched analytical model, closed forms | `spwm.py`; `tests/test_inverter_spwm.py` |
 | - switching circuit, control baseline | `spec.py`, `netlist.py`, `run.py`, `control.py`; `tests/test_inverter_circuit.py` |

@@ -79,7 +79,8 @@ def test_component_stress_agrees_on_what_a_consumer_reads(checked):
     _, out, report = checked
     stress = report["component_stress"]
     assert stress["available"] and stress["all_within_tolerance"]
-    assert stress["rows_compared"] == 95 and stress["max_abs_relative_difference"] < 0.006
+    # measured: 0.19 % and 0.32 % with ngspice 42, 0.50 % and 0.05 % with 45.2 (a mean event current)
+    assert stress["rows_compared"] == 95 and stress["max_abs_relative_difference"] < 0.01
     analytical = aipe_core.load_component_stress(out / "stress-analytical.json")
     simulated = aipe_core.load_component_stress(out / "stress-simulated.json")
     assert aipe_core.validate(simulated.to_dict()) == []

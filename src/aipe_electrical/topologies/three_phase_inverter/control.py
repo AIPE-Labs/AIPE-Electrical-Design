@@ -76,6 +76,12 @@ def design_dq_current_loop(
     loop = pi.transfer_function() * plant * ZTransfer.delay(computation_delay_samples)
     margins = stability_margins(loop, ts)
     step = loop.feedback().step_response(60)
+    # The open-loop circuit is very sensitive to series resistance (current shift about R / (w L)). With the
+    # loop closed on the averaged plant the integrator sets the current: same gains, plant with more resistance.
+    extra = 3e-3
+    detuned = (
+        pi.transfer_function() * rl_plant(l_phase, r_phase + extra, ts) * ZTransfer.delay(computation_delay_samples)
+    ).feedback()
     return {
         "pi": pi.to_dict(),
         "kp_V_per_A": pi.kp,
@@ -93,6 +99,15 @@ def design_dq_current_loop(
             "settled_within_2_percent_after_samples": next(
                 (k for k in range(len(step)) if all(abs(v - 1.0) <= 0.02 for v in step[k:])), None
             ),
+        },
+        "resistance_sensitivity": {
+            "extra_resistance_Ohm": extra,
+            "closed_loop_dc_gain": float(loop.feedback().dc_gain()),
+            "closed_loop_dc_gain_with_extra_resistance": float(detuned.dc_gain()),
+            "stable_with_extra_resistance": bool(detuned.is_stable()),
+            "note": "Averaged model: the PI integrator holds the current at its reference for any series "
+            "resistance, so the open-loop sensitivity of the switching circuit does not appear in the current. "
+            "Not shown by a closed-loop switching simulation.",
         },
         "feedforward": {
             "decoupling_d_V": "- w L i_q",

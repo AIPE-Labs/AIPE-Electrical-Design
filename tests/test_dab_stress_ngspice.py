@@ -124,6 +124,15 @@ def test_whole_window_document_has_the_same_scalars_as_one_period(level1, level1
         dab_stress.simulated_stress(level1_run.run_dir, cycles=5)
 
 
+def test_merging_straight_runs_is_optional_and_stated(level1, level1_run):
+    merged = dab_stress.simulated_stress(level1_run.run_dir, linear_tolerance=1e-4)
+    assert len(aipe_core.dumps(merged)) < len(aipe_core.dumps(level1)) / 3
+    comparison = generic.compare_stress(level1, merged)
+    assert comparison["all_within_tolerance"] and comparison["max_abs_relative_difference"] < 1e-3
+    assert "nothing is averaged" in " ".join(level1.provenance.to_dict()["assumptions"])
+    assert "straight line are merged" in " ".join(merged.provenance.to_dict()["assumptions"])
+
+
 def test_bridge_current_channels_close_kirchhoff_at_the_dc_nodes(level1_run, level2_run):
     ideal = WaveformDataset.load_hdf5(level1_run.dataset_path)
     # stiff voltage-source ports without capacitors: the source carries exactly the bridge current

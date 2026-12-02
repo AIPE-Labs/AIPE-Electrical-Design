@@ -118,6 +118,11 @@ def test_dq_current_loop_design_meets_its_margins():
     assert margins["phase_margin_deg"] == pytest.approx(62.9, abs=0.5)
     assert margins["gain_margin_db"] == pytest.approx(10.05, abs=0.1)
     assert design["step_response"]["overshoot"] < 0.1
+    # 3 mOhm more in the plant than in the design: open loop that moves the 100 kW power by 1.9 %, closed loop not
+    sensitivity = design["resistance_sensitivity"]
+    assert sensitivity["closed_loop_dc_gain"] == pytest.approx(1.0, abs=1e-9)
+    assert sensitivity["closed_loop_dc_gain_with_extra_resistance"] == pytest.approx(1.0, abs=1e-9)
+    assert sensitivity["stable_with_extra_resistance"]
 
 
 def test_dq_design_is_refused_or_flagged_beyond_what_the_delay_allows():

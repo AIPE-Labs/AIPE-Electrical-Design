@@ -4,11 +4,11 @@ A Component Stress document is what a circuit-level model hands to component-lev
 magnetics, capacitors, thermal) for one operating point: for every switch position the conduction intervals
 and the time-ordered switching events, for every magnetic component the winding currents and the flux-linkage
 excitation, for every capacitor the current. The contract, its schema and the typed objects are AIPE-Core's
-([component-stress.md](https://github.com/AIPE-Labs/AIPE-Core/blob/v0.2.0/docs/component-stress.md)); this
+([component-stress.md](https://github.com/AIPE-Labs/AIPE-Core/blob/v0.2.1/docs/component-stress.md)); this
 repository produces the documents. It builds Core's typed objects and writes them with Core's writer; no
 document dictionary is assembled here.
 
-Needs the `core` extra: `pip install "aipe-electrical[core]"` (aipe-core 0.2.0 with its checker). The analytical
+Needs the `core` extra: `pip install "aipe-electrical[core]"` (aipe-core 0.2.1 with its checker). The analytical
 producer needs nothing else; the reduction of a simulation also needs `sim`.
 
 ## Three producers for the dual active bridge
@@ -145,6 +145,8 @@ A topology unit adds its own `stress.py` with the slots, the provenance and the 
   current-direction conditions and its switching currents are those of an ideal commutation.
 - The simulated producer is as good as the netlist: behavioural device models with datasheet-sourced or
   assumed parameters, no manufacturer SPICE model, no comparison with a measurement.
-- A simulated DAB document holds every solver sample; nothing is thinned or averaged. A simulated inverter
-  document merges samples on a straight line within the tolerance its provenance states (default 1e-4 of the
-  channel's largest magnitude); switching events are never merged.
+- A simulated document can merge solver samples that lie on a straight line within a stated tolerance
+  (`linear_tolerance`, relative to the channel's largest magnitude; the provenance states it). Every dropped
+  sample is within that tolerance of the line through its kept neighbours; switching events are never merged.
+  The inverter merges by default (1e-4: 25.6 MB to 1.45 MB, scalars changed by 2e-5 at most). The DAB keeps
+  every sample by default (0.35 MB per period) and merges on request (`--linear-tolerance`).

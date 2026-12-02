@@ -33,7 +33,7 @@ __all__ = [
     "write_stress",
 ]
 
-CORE_REQUIREMENT = "aipe-core[validation] @ git+https://github.com/AIPE-Labs/AIPE-Core@v0.2.0"
+CORE_REQUIREMENT = "aipe-core[validation] @ git+https://github.com/AIPE-Labs/AIPE-Core@v0.2.1"
 PRODUCER_ID = "aipe.electrical-design"
 PRODUCER_NAME = "AIPE Electrical Design"
 

@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
-from pathlib import Path
 
 import aipe_core
 import pytest
@@ -17,8 +15,7 @@ from aipe_electrical.topologies.three_phase_inverter import spwm
 from aipe_electrical.topologies.three_phase_inverter import stress as inverter_stress
 from tests._compare import differences
 
-FIXTURE = Path(__file__).parent / "data" / "core-0.2.0" / "inverter-100kw-component-stress.json"
-FIXTURE_SHA256 = "d6b38bfd4b09d054585099c09e066644cdea56cd2e55fb0076a8331fe8745898"
+FIXTURE = aipe_core.example_path("inverter-100kw/component-stress")  # shipped with the pinned aipe-core
 FLAGS = ["--v-dc", "800", "--v-ll-rms", "400", "--f-out", "50", "--pulses", "201", "--l-phase", "250e-6"]
 SWITCH_SLOTS = [f"switch.{phase}-{side}" for phase in "abc" for side in ("high", "low")]
 
@@ -36,7 +33,6 @@ def rated():
 
 def test_equals_the_fixture_that_core_generates_independently(rated):
     """Slots, classes, time shifts, every interval, event and waveform breakpoint of Core's 100 kW example."""
-    assert hashlib.sha256(FIXTURE.read_bytes()).hexdigest() == FIXTURE_SHA256, "the vendored Core fixture was modified"
     fixture = aipe_core.load_component_stress(FIXTURE)
     assert differences(fixture.to_dict(), rated.to_dict()) == []
     assert rated.operating_point.output_power == pytest.approx(fixture.operating_point.output_power, rel=1e-9)

@@ -283,7 +283,7 @@ def cmd_sps_stress_set(args: argparse.Namespace) -> int:
 def cmd_sim_stress(args: argparse.Namespace) -> int:
     from aipe_electrical.topologies.dab import stress
 
-    _emit(stress.simulated_stress(args.run, cycles=args.cycles), args.out)
+    _emit(stress.simulated_stress(args.run, cycles=args.cycles, linear_tolerance=args.linear_tolerance), args.out)
     return 0
 
 
@@ -398,7 +398,7 @@ def cmd_inverter_run(args: argparse.Namespace) -> int:
 def cmd_inverter_sim_stress(args: argparse.Namespace) -> int:
     from aipe_electrical.topologies.three_phase_inverter import stress
 
-    _emit(stress.simulated_stress(args.run), args.out)
+    _emit(stress.simulated_stress(args.run, linear_tolerance=args.linear_tolerance), args.out)
     return 0
 
 
@@ -475,6 +475,13 @@ def _add_inverter_commands(commands: argparse._SubParsersAction) -> None:
     p = sub.add_parser("stress", help="Component Stress (AIPE-Core 0.2) reduced from a stored, valid run")
     p.add_argument("--run", required=True, help="run directory written by inverter-sim run")
     p.add_argument("--out", help="write the document to this file instead of stdout")
+    p.add_argument(
+        "--linear-tolerance",
+        type=float,
+        default=1e-4,
+        help="merge solver samples within this fraction of a channel's largest magnitude of a straight line "
+        "(default 1e-4; 0 keeps every sample, about 25 MB)",
+    )
     p.set_defaults(sim_func=cmd_inverter_sim_stress)
     p = sub.add_parser("crosscheck", help="compare the switched analytical model with an executed run")
     circuit(p)
@@ -534,6 +541,13 @@ def add_commands(commands: argparse._SubParsersAction) -> None:
     p.add_argument("--out", help="write the document to this file instead of stdout")
     p.add_argument(
         "--cycles", type=int, default=1, help="switching periods taken from the end of the steady-state window"
+    )
+    p.add_argument(
+        "--linear-tolerance",
+        type=float,
+        default=0.0,
+        help="merge solver samples within this fraction of a channel's largest magnitude of a straight line "
+        "(default 0: every sample is kept)",
     )
     p.set_defaults(sim_func=cmd_sim_stress)
     p = dab_sub.add_parser(

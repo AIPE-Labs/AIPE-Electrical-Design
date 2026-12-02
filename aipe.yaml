@@ -97,9 +97,10 @@ outputs:
       input-sag scenarios); no firmware and no controller hardware involved.
   - name: dcdc-ccm-design
     description: Duty cycle, inductances, capacitances and inductor current stresses of the small-ripple CCM model.
-dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib), core (aipe-core 0.2.0)
-# The Component Stress output uses AIPE-Core 0.2.0; the fields below stay at 0.1.x until the Registry schema accepts 0.2.x.
-compatibility: {core: 0.1.x, engineering_state: 0.1.x, integration: mapped}
+dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib), core (aipe-core 0.2.1)
+# The Component Stress output is built with AIPE-Core 0.2.1 (contract 0.2). This package writes no engineering-state
+# documents; AIPE-Workflows maps its reports into them.
+compatibility: {core: 0.2.x, engineering_state: 0.2.x, integration: mapped}
 tools:
   - id: python
     name: Python

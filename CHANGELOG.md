@@ -29,12 +29,19 @@ the same release. Every command and JSON report of 0.4.0 is unchanged.
 - Reference points: 100 kW (800 V DC link, 400 V, 50 Hz, 201 pulses = 10.05 kHz, power factor 0.9 lagging,
   250 uH per phase), which is AIPE-Core's fixture, and 10 kW (2.5 mH).
   - The analytical Component Stress of the 100 kW point equals AIPE-Core's
-    `examples/inverter-100kw/component-stress.json` (copy under `tests/data/core-0.2.0/`): structure, labels
+    `inverter-100kw/component-stress` fixture: structure, labels
     and counts without difference, numbers within 1.1e-8. Nothing in Core's fixture was found wrong.
   - Against ngspice 42: switch and DC-link capacitor RMS currents within 0.05 %, phase RMS current within
     0.01 %, power within 0.14 %, displacement angle within 0.66 % (100 kW) and 0.10 % (10 kW); Component
     Stress of both models within 0.19 % (100 kW) and 0.32 % (10 kW) over 95 quantities, event counts and
-    labels equal. The tables are in [docs/validation.md](docs/validation.md).
+    labels equal. Against ngspice 45.2 on the CI runner: switch RMS current within 0.08 %, power within
+    0.14 %, Component Stress within 0.50 %. The tables are in [docs/validation.md](docs/validation.md).
+  - Run time: one cross-check takes 4.8 s locally and about 6 s on the CI runner (solver 1.3 to 1.5 s for
+    40 ms of circuit time); both points add 17 s to a CI job. The inductors start on the periodic currents
+    of the switched model, so two fundamental periods are enough.
+  - `inverter-control design` also reports that the closed loop keeps its DC gain of 1 with 3 mOhm more
+    series resistance than designed for (averaged model): the open-loop sensitivity does not reach the
+    current once the loop is closed.
 - Commands `inverter-spwm analyse|stress|stress-set`, `inverter-sim default-spec|netlist|run|stress|crosscheck`
   (`--point 100kw|10kw` or `--spec`), `inverter-control design`; JSON helpers
   `json_io.inverter_operating_point_from_dict` and `analyse_inverter_spwm`; examples
@@ -75,8 +82,13 @@ closed-loop host simulation, the inverter a loop design only.
 - `component_stress.rows` in the DAB's `crosscheck.json` and `stress-comparison.md` have 99 rows instead of
   83: the hard-switched current rows were added. No existing row changed.
 - `tests/test_dab_stress.py` shares its document comparison with the inverter test (`tests/_compare.py`).
+- The `core` extra pins aipe-core 0.2.1 (schemas as 0.2.0). The tests compare with the fixtures that ship
+  in that package (`aipe_core.example_path`); the copies under `tests/data/core-0.2.0/` are gone.
+- `dab-sim stress` takes `--linear-tolerance` (`simulated_stress(..., linear_tolerance=...)`). The default
+  0 keeps every solver sample, as in 0.4.0.
 - `aipe.yaml`: capabilities `three-phase-inverter-spwm-analysis` and
-  `three-phase-inverter-circuit-generation` added; `compatibility` stays at `0.1.x`.
+  `three-phase-inverter-circuit-generation` added; `compatibility` declares `core: 0.2.x` and
+  `engineering_state: 0.2.x` (AIPE-Registry accepts this from its v0.2.0).
 
 ### Limits that remain
 

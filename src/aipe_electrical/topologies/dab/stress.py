@@ -390,6 +390,7 @@ def simulated_stress(
     identifier: str | None = None,
     cycles: int | None = 1,
     current_threshold: float = 1e-3,
+    linear_tolerance: float = 0.0,
 ):
     """``aipe_core.ComponentStress`` reduced from the waveform dataset of an executed run.
 
@@ -446,7 +447,7 @@ def simulated_stress(
     t0 = t1 - count * T
     span = count * T
 
-    window = SampledWindow(ds, t0, t1, span=span)
+    window = SampledWindow(ds, t0, t1, linear_tolerance, span=span)
     channel, waveform, flux_linkage, mean = (
         window.channel,
         window.waveform,
@@ -471,7 +472,13 @@ def simulated_stress(
             f"ngspice {solver}; netlist SHA-256 {summary.get('run', {}).get('netlist_sha256')}; maximum step T/"
             f"{spec.sim.max_step_fraction}.",
             f"Reduced from {count} switching period(s) at the end of the steady-state window; t = 0 is the rising "
-            "edge of v_ab. Every solver sample is a breakpoint; nothing is averaged.",
+            "edge of v_ab. "
+            + (
+                f"Runs of solver samples within {linear_tolerance:g} of the channel's largest magnitude of a straight "
+                "line are merged into one piece; switching events are untouched."
+                if linear_tolerance > 0
+                else "Every solver sample is a breakpoint; nothing is averaged."
+            ),
             f"Series resistance {spec.r_series_p:g} Ohm, switch on-resistance {spec.switch.r_on:g} Ohm, magnetising "
             f"inductance {spec.l_m:g} H, dead time {spec.dead_time:g} s, output capacitance {spec.switch.c_oss:g} F.",
             "Switch currents are those of the whole position (channel, anti-parallel diode, output-capacitance and "

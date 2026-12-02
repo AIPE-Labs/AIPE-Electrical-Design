@@ -101,7 +101,7 @@ summary. The CI figures are in [validation.md](validation.md).
 quantities with the switched model, at 1 % (2 % for the peak current and the displacement angle), prints the
 closed forms next to them, compares the Component Stress of both, and reports the run time. The measured
 differences are in [validation.md](validation.md): at most 0.66 % (the displacement angle at 100 kW), the
-switch and capacitor RMS currents within 0.05 %.
+switch and capacitor RMS currents within 0.05 % with ngspice 42 and 0.1 % with 45.2.
 
 ## Component Stress (`stress.py`)
 
@@ -119,7 +119,7 @@ is the start of a carrier period; the document covers one fundamental period (`s
 - `simulated_stress(run_dir)`: from the executed run, one class per slot, nothing assumed symmetric.
 
 The analytical document of the 100 kW point equals the one AIPE-Core generates on its own
-(`examples/inverter-100kw/component-stress.json` at Core v0.2.0): same slots, classes, time shifts and
+(`inverter-100kw/component-stress`, shipped with aipe-core 0.2.1): same slots, classes, time shifts and
 labels, every interval, event and breakpoint within 1e-8. Only ids, descriptions and provenance texts differ.
 
 **Document size.** A fundamental period holds some 45 000 solver samples, a hundred times more than the
@@ -137,6 +137,13 @@ computation delay; the PI zero sits on the plant pole and the gain sets the cros
 of the switching frequency). It reports the gains, the z-plane margins and the closed-loop step response,
 from the same generic `control` parts the DAB baseline uses. For 250 uH, 2 mOhm, 10.05 kHz: `K_p` = 0.789
 V/A, `K_i` = 6.31 V/(A s), crossover 505 Hz, phase margin 62.9 degrees, gain margin 10.05 dB.
+
+The design also answers what closing the loop does to the resistance sensitivity of the open-loop circuit
+(`resistance_sensitivity` in its output): with the same gains and 3 mOhm more in the plant than designed for,
+the closed loop stays stable and its DC gain stays 1, because the PI integrator sets the current. So on the
+averaged model the sensitivity is gone: the current, and with it the power into a stiff source, follows the
+reference, and the resistance shows up in the bridge voltage instead. This is computed on the averaged model,
+not observed in a switching run.
 
 That is a design on a model. Not done: a closed-loop simulation with the switching circuit, a PLL, the
 DC-link voltage loop, anti-windup, dead-time compensation. A closed-loop switching run would need the

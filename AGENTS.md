@@ -147,7 +147,7 @@ centre of the primary positive half-cycle (`origin="centre"` in the analytical f
 
 ## Component Stress
 
-Need `pip install "aipe-electrical[core]"` (aipe-core 0.2.0; `dab-sim stress` also needs `sim`).
+Need `pip install "aipe-electrical[core]"` (aipe-core 0.2.1; `dab-sim stress` also needs `sim`).
 The output is an AIPE-Core 0.2 document, validated with Core's checker before it is written and
 serialised by Core (`--output`/`--out` to a file, otherwise stdout). Exit status: `0` written;
 `1` with `error: ...` on stderr when the inputs are rejected, the run is not a valid steady
@@ -159,7 +159,7 @@ AIPE-Core `docs/component-stress.md`; what this producer puts into them:
 | --- | --- | --- |
 | `dab-sps stress` | the keys and flags of `dab-sps analyse`, including `l_magnetising_H` | one `component-stress` document from the analytical model: `provenance.method` `analytical`, every switching event marked `commutation_basis: current_direction` |
 | `dab-sps stress-set` | the rated point, same keys | a `component-stress-set`: `member.rated` (role `rated`), `member.half-load` and `member.fifth-load` (`partial_load`), `member.reverse-rated` (`other`); with `--output set.json` each member is a file next to it (`rated.json`, ...), on stdout the members are embedded |
-| `dab-sim stress --run DIR [--out F] [--cycles N]` | a run directory of `dab-sim run` whose summary is `valid` | one document reduced from the waveforms: `provenance.method` `simulated`, the dataset as an artifact; `commutation_basis` is `voltage_waveform` for a netlist with dead time, `current_direction` otherwise |
+| `dab-sim stress --run DIR [--out F] [--cycles N] [--linear-tolerance X]` | a run directory of `dab-sim run` whose summary is `valid` | one document reduced from the waveforms: `provenance.method` `simulated`, the dataset as an artifact; `commutation_basis` is `voltage_waveform` for a netlist with dead time, `current_direction` otherwise |
 
 Slots in every document: `switch.s1` ... `switch.s8`, `magnetic.series-inductor`,
 `magnetic.transformer` (windings `winding.primary`, `winding.secondary`), `capacitor.port1`,
@@ -194,7 +194,7 @@ Example input: `examples/inverter-100kw-spwm.json`. Flags override the keys of `
 | `inverter-sim default-spec [--point 100kw\|10kw]` | `sim` | the `InverterCircuitSpec` of a reference point (YAML) | 0 |
 | `inverter-sim netlist [--spec F \| --point P] [--out F]` | `sim` | the ngspice netlist | 0 |
 | `inverter-sim run --out DIR [--spec F \| --point P]` | `sim`, ngspice | JSON brief: `run_dir`, `succeeded`, `valid`, `status`, `messages`, `spec_sha256`, `solver_s`, `p_dc_W`, `p_ac_W`, `i_phase_rms_A` | 0 valid periodic steady state, 1 solver failed, 2 completed but not valid |
-| `inverter-sim stress --run DIR [--out F]` | `sim`, `core` | one document reduced from a valid run | 0 / 1 |
+| `inverter-sim stress --run DIR [--out F] [--linear-tolerance X]` | `sim`, `core` | one document reduced from a valid run | 0 / 1 |
 | `inverter-sim crosscheck --out DIR [--spec F \| --point P]` | `sim`, ngspice (`core` for the Component Stress part) | Markdown table, then JSON `valid`, `status`, `all_within_tolerance`, `max_abs_relative_difference`, `component_stress`, `timing`, `report` | 0 valid and everything inside its tolerance, 1 solver failed, 2 otherwise |
 | `inverter-control design [--spec F \| --point P] [--r-phase R] [--crossover-hz F]` | `sim` | JSON: `kp_V_per_A`, `ki_V_per_As`, `margins`, `step_response`, `assumptions` | 0 stable, 2 otherwise |
 

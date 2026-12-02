@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import json
 import math
 import subprocess
@@ -20,7 +19,6 @@ from aipe_electrical.topologies.dab import stress as dab_stress
 from tests._compare import differences
 
 REPO = Path(__file__).resolve().parents[1]
-FIXTURES = Path(__file__).parent / "data" / "core-0.2.0"
 CIRCUIT = {"v1": 800.0, "v2": 400.0, "turns_ratio_np_ns": 2.0, "f_sw": 100e3, "l_series_total": 35e-6}
 T = 1e-5
 
@@ -40,21 +38,16 @@ def rated():
 
 
 @pytest.mark.parametrize(
-    ("name", "power", "sha256"),
-    [
-        ("component-stress.json", 10e3, "2f8d95eeb2023ebe07a485378abf97c869f8aa3519de454c74133dbc7ef514fb"),
-        ("component-stress-half-load.json", 5e3, "8d3bcafaaf27d5c4c16c6292f84a67a64d9844a8d481c9e67e69db75f108aa59"),
-    ],
+    ("name", "power"),
+    [("dab-10kw/component-stress", 10e3), ("dab-10kw/component-stress-half-load", 5e3)],
 )
-def test_equals_the_fixture_that_core_generates_independently(name, power, sha256):
+def test_equals_the_fixture_that_core_generates_independently(name, power):
     """Slots, classes, time shifts, every interval, event, waveform breakpoint and commutation label.
 
     Texts (descriptions, ids, provenance) and the operating-point record (its id and description) differ by
     design and are left out; the operating-point values are compared separately.
     """
-    path = FIXTURES / name
-    assert hashlib.sha256(path.read_bytes()).hexdigest() == sha256, "the vendored Core fixture was modified"
-    fixture = aipe_core.load_component_stress(path)
+    fixture = aipe_core.load_component_stress(aipe_core.example_path(name))  # shipped with the pinned aipe-core
     ours = dab_stress.analytical_stress(point(power))
     assert differences(fixture.to_dict(), ours.to_dict()) == []
     assert ours.operating_point.output_power == pytest.approx(fixture.operating_point.output_power, rel=1e-9)
