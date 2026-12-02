@@ -519,12 +519,17 @@ def simulated_stress(
     # ---- switch positions
     vg_half = spec.switch.gate_voltage / 2
     edge_margin = 2 * spec.t_max
+    edge_slack = 0.25 * spec.switch.gate_rise_fall if spec.switch.gate_rise_fall > 0 else 1e-9 * T
     i_scale = max(float(np.max(np.abs(channel(f"i_{s}")))) for s in SWITCHES)
     threshold = current_threshold * i_scale
     edges: dict[str, dict[str, np.ndarray]] = {}
     for s in SWITCHES:
         crossing = {kind: threshold_crossings(t_all, ds.get(f"g_{s}"), vg_half, kind) for kind in ("rising", "falling")}
-        edges[s] = {kind: x[(x >= t0) & (x < t1)] for kind, x in crossing.items()}
+        # A gate edge of the ideal model sits exactly on the window boundary (t = 0 is the rising edge of v_ab).
+        # Its crossing time is interpolated and may fall a rounding error to either side, so the window for
+        # edges is opened a fraction of the gate edge time early: the edge at the start is counted once, the
+        # same edge one window later not at all.
+        edges[s] = {kind: x[(x >= t0 - edge_slack) & (x < t1 - edge_slack)] for kind, x in crossing.items()}
     complement = {s: next(o for o in SWITCHES if o != s and LEG_OF[o] == LEG_OF[s]) for s in SWITCHES}
 
     switch_classes = {}
@@ -557,13 +562,17 @@ def simulated_stress(
                 soft = i_on[k] <= threshold
             voltage = min(max(float(v_before_on[k]), 0.0), blocking) if dead_time_modelled else blocking
             events.append(
-                core.SwitchingEvent(float(t - t0), "turn_on", voltage, float(i_on[k]), "soft" if soft else "hard")
+                core.SwitchingEvent(
+                    max(float(t - t0), 0.0), "turn_on", voltage, float(i_on[k]), "soft" if soft else "hard"
+                )
             )
         for k, t in enumerate(off):
             hard = i_off[k] > threshold
             voltage = min(max(float(v_after_off[k]), 0.0), blocking)
             events.append(
-                core.SwitchingEvent(float(t - t0), "turn_off", voltage, float(i_off[k]), "hard" if hard else "soft")
+                core.SwitchingEvent(
+                    max(float(t - t0), 0.0), "turn_off", voltage, float(i_off[k]), "hard" if hard else "soft"
+                )
             )
         other_on = edges[other]["rising"]
         i_before = position_current(other_on)
@@ -572,7 +581,9 @@ def simulated_stress(
             if i_before[k] < -threshold:  # still conducting in reverse when the complementary switch turns on
                 voltage = min(max(float(v_after[k]), 0.0), blocking)
                 events.append(
-                    core.SwitchingEvent(float(t - t0), "reverse_recovery", voltage, float(i_before[k]), "hard")
+                    core.SwitchingEvent(
+                        max(float(t - t0), 0.0), "reverse_recovery", voltage, float(i_before[k]), "hard"
+                    )
                 )
         order = {"turn_on": 0, "turn_off": 1, "reverse_recovery": 2}
         switch_classes[f"class.{s.lower()}"] = core.SwitchStress(

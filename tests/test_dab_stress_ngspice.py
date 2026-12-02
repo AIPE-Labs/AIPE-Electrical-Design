@@ -103,6 +103,7 @@ def test_level1_agrees_with_the_analytical_document_on_what_a_consumer_reads(lev
 
 def test_level1_soft_and_hard_are_decided_from_the_current_direction(level1):
     for record in level1.switch_classes.values():
+        assert all(0.0 <= e.time < level1.period for e in record.events)
         assert record.commutation_basis == "current_direction"
         assert [(e.kind, e.commutation) for e in record.events_of("turn_on")] == [("turn_on", "soft")]
         assert [(e.kind, e.commutation) for e in record.events_of("turn_off")] == [("turn_off", "hard")]
@@ -115,7 +116,10 @@ def test_whole_window_document_has_the_same_scalars_as_one_period(level1, level1
     assert window.switching_periods == 4 and window.period == pytest.approx(4 * T)
     assert aipe_core.validate(window.to_dict()) == []
     comparison = generic.compare_stress(level1, window, {name: 2e-3 for name in generic.DEFAULT_COMPARISON_TOLERANCES})
+    assert not comparison["mismatches"], comparison["mismatches"]
     assert comparison["all_within_tolerance"], [r for r in comparison["rows"] if not r["within_tolerance"]][:3]
+    for record in window.switch_classes.values():  # every period contributes each gate edge exactly once
+        assert (len(record.events_of("turn_on")), len(record.events_of("turn_off"))) == (4, 4)
     with pytest.raises(ValueError, match="cycles must be between 1 and 4"):
         dab_stress.simulated_stress(level1_run.run_dir, cycles=5)
 
