@@ -30,6 +30,8 @@ dependencies = []
 # Executed ngspice simulation, sampled-waveform analysis and control design (ngspice itself is installed separately).
 sim = ["numpy>=1.24", "h5py>=3.8", "PyYAML>=6.0"]
 plot = ["matplotlib>=3.7"]
+# Component Stress output (AIPE-Core 0.2 contract): typed objects, checker and writer come from aipe-core.
+core = ["aipe-core[validation] @ git+https://github.com/AIPE-Labs/AIPE-Core@v0.2.0"]
 dev = ["pytest>=7.0", "ruff>=0.1.0"]
 
 [project.urls]
@@ -68,5 +70,7 @@ select = ["E", "F", "W", "I", "B", "UP"]
 "src/aipe_electrical/topologies/dab/modulator.py" = ["E501"]
 "src/aipe_electrical/topologies/dab/netlist.py" = ["E501"]
 "src/aipe_electrical/topologies/dab/plant.py" = ["E501"]
+"src/aipe_electrical/topologies/dab/stress.py" = ["E501"]
+"src/aipe_electrical/stress.py" = ["E501"]
 "src/aipe_electrical/topologies/dab/waveform_analysis.py" = ["E501"]
 "src/aipe_electrical/waveforms/plots.py" = ["E501"]

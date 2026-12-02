@@ -4,6 +4,83 @@ What has actually been executed, where, and how to repeat it. Newest first. "Ana
 SPS model (`aipe_electrical.topologies.dab.sps`), "simulated" an executed ngspice run of the generated
 switching circuit. Nothing here is a comparison with another simulator or with a measurement; none exists yet.
 
+## v0.4.0 (2026-12-02): Component Stress from both models
+
+Question: this repository now hands component-level models an AIPE-Core 0.2 Component Stress document, from
+the analytical model and from an executed run. Do the two documents of the same point say the same thing to a
+consumer, and does the analytical one agree with the fixture AIPE-Core generates on its own?
+
+Setup as below (Ubuntu 24.04, Python 3.13, ngspice 42) plus `pip install -e ".[core]"` (aipe-core 0.2.0).
+
+```sh
+aipe-electrical dab-sim crosscheck --out runs/crosscheck      # writes stress-analytical.json, stress-simulated.json, stress-comparison.md
+python -m pytest -s tests/test_dab_stress.py tests/test_dab_stress_ngspice.py
+```
+
+**Analytical against simulated**, 10 kW point, Level 1 netlist, analytical model with L_m = 1 mH. Both documents
+pass Core's checker. Compared per slot on what a consumer reads, 83 quantities; the table gives one position
+of each bridge and the passive components, and the largest difference found over all eight positions:
+
+| Slot | Quantity | Analytical | Simulated | Difference (%) | Tolerance (%) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| switch.s1 | current, RMS | 9.6715 A | 9.6693 A | -0.023 | 1 |
+| switch.s1 | current, average | 6.25 A | 6.2499 A | -0.001 | 1 |
+| switch.s1 | turn-on current (soft) | -14.2857 A | -14.2616 A | +0.169 | 3 |
+| switch.s1 | turn-off current (hard) | 14.2857 A | 14.2558 A | -0.210 | 3 |
+| switch.s1 | switched voltage | 800 V | 800.01 V | +0.001 | 1 |
+| switch.s5 | current, RMS | 19.7462 A | 19.7429 A | -0.017 | 1 |
+| switch.s5 | current, average | -12.5 A | -12.4929 A | +0.036 | 1 |
+| switch.s5 | turn-on current (soft) | -32.5714 A | -32.5218 A | +0.152 | 3 |
+| switch.s5 | turn-off current (hard) | 32.5714 A | 32.5375 A | -0.104 | 3 |
+| switch.s5 | switched voltage | 400 V | 400.03 V | +0.008 | 1 |
+| magnetic.series-inductor | winding current, RMS | 13.6775 A | 13.6771 A | -0.003 | 1 |
+| magnetic.series-inductor | flux-linkage swing | 1.000 mV·s | 1.002 mV·s | +0.187 | 1 |
+| magnetic.transformer | primary / secondary current, RMS | 13.6775 / 27.9253 A | 13.6771 / 27.9273 A | -0.003 / +0.007 | 1 |
+| magnetic.transformer | flux-linkage swing | 4.000 mV·s | 4.0004 mV·s | +0.011 | 1 |
+| capacitor.port1 | current, RMS | 5.5520 A | 5.5446 A | -0.134 | 1 |
+| capacitor.port2 | current, RMS | 12.4428 A | 12.4609 A | +0.146 | 1 |
+| any switch | largest of all rows: reverse peak current of switch.s3 | -14.2857 A | -14.2519 A | +0.237 | 2 |
+
+Event counts and soft/hard labels are equal in both documents (each position: one soft turn-on, one hard
+turn-off per period, no reverse recovery). Without L_m in the analytical document the secondary turn-off and
+turn-on currents are 4 A short and the comparison fails on exactly those rows, which a test checks.
+
+What made this agreement possible, and what it is worth:
+
+- The simulated event currents are the leg current at the gate edge (i_this − i_complement), not the switch
+  current a few samples away. A first version sampled the switch current 50 ns after the edge and was 23 %
+  off, because the current slews at 46 A/µs right after the edge. That was a reduction error, not a model
+  difference.
+- The Level 1 netlist has no dead time, so its soft/hard labels can only be current-direction based, like the
+  analytical ones. Agreement of the labels therefore shows that both models see the same current directions,
+  not that zero-voltage switching happens.
+- The stiff-port capacitor current of the simulated document is derived the same way as the analytical one
+  (alternating part of the bridge current), so that row compares the bridge currents, not a capacitor model.
+
+**Analytical against AIPE-Core's fixture.** For 10 kW and for 5 kW without magnetising inductance, the document
+produced here equals `examples/dab-10kw/component-stress.json` and `component-stress-half-load.json` of
+AIPE-Core v0.2.0: same slots, classes, time shifts, every interval, event, waveform breakpoint and commutation
+label, numbers within 1e-8 relative. Differences: ids, descriptions and provenance texts only. Nothing in
+Core's fixture was found wrong. Core's generator and this model were written separately from the same closed
+forms, so this is a check of the mapping into the contract, not an independent check of the physics.
+
+**Level 2 run** (Workflows specification, dead time 200 ns, output capacitance, RC port). The document passes
+Core's checker. What it shows that the ideal models cannot: every position turns on with a collapsed
+drain-source voltage (soft, read from the voltage waveform); intervals with the gate off and reverse current
+(dead-time diode conduction); blocking voltages 810.5 V and 412.3 V (overshoot); the primary turn-on current is
+-5.8 A instead of -14.3 A because the current slews during the dead time; capacitor banks with their
+capacitance and voltage ripple. Its switch RMS currents agree with the run's summary within 0.03 % (other
+window, trapezoidal there). It is not compared with the analytical document at a tolerance, for the reasons
+given under v0.3.0.
+
+**Design-point set.** Four members from the rated point: rated, half load, one-fifth load, rated in reverse;
+all pass Core's checker; Core reads the set back from files.
+
+Tests: 462 collected with the `sim` and `core` extras and ngspice (34 marked as solver tests), none skipped;
+233 with `core` only; 163 on the standard library alone.
+
+Not established: anything about hardware. No measurement, no manufacturer device model, no second simulator.
+
 ## v0.3.0 (2026-12-01): analytical model against the executed simulation, in one repository
 
 Question: now that the analytical model, the switching simulation and the control plant of the dual active

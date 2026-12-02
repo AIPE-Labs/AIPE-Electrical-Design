@@ -1,4 +1,4 @@
-"""Test collection: the simulation and control tests need the ``sim`` extra.
+"""Test collection: the simulation and control tests need the ``sim`` extra, the Component Stress tests ``core``.
 
 Without numpy they are not collected (and pytest says so in its header), so that the analytical
 models can be tested on a standard-library-only installation; CI does exactly that in its ``core``
@@ -26,13 +26,23 @@ SIM_TEST_MODULES = [
     "test_steady_state.py",
 ]
 
-HAVE_SIM_EXTRA = all(importlib.util.find_spec(name) is not None for name in ("numpy", "h5py", "yaml"))
+# Component Stress tests need aipe-core (extra ``core``); those on simulated data need the ``sim`` extra too.
+CORE_TEST_MODULES = ["test_dab_stress.py", "test_stress_generic.py"]
+CORE_AND_SIM_TEST_MODULES = ["test_dab_stress_ngspice.py"]
 
-collect_ignore = [] if HAVE_SIM_EXTRA else list(SIM_TEST_MODULES)
+HAVE_SIM_EXTRA = all(importlib.util.find_spec(name) is not None for name in ("numpy", "h5py", "yaml"))
+HAVE_CORE_EXTRA = all(importlib.util.find_spec(name) is not None for name in ("aipe_core", "jsonschema"))
+
+collect_ignore = (
+    ([] if HAVE_SIM_EXTRA else list(SIM_TEST_MODULES))
+    + ([] if HAVE_CORE_EXTRA else list(CORE_TEST_MODULES))
+    + ([] if HAVE_SIM_EXTRA and HAVE_CORE_EXTRA else list(CORE_AND_SIM_TEST_MODULES))
+)
 
 
 def pytest_report_header(config):
-    if HAVE_SIM_EXTRA:
-        return "aipe-electrical: sim extra installed, all test modules collected"
-    n = len(SIM_TEST_MODULES)
-    return f"aipe-electrical: sim extra NOT installed, {n} simulation/control test modules not collected"
+    parts = [
+        f"{name} extra {'installed' if have else 'NOT installed'}"
+        for name, have in (("sim", HAVE_SIM_EXTRA), ("core", HAVE_CORE_EXTRA))
+    ]
+    return f"aipe-electrical: {', '.join(parts)}; {len(collect_ignore)} test modules not collected"

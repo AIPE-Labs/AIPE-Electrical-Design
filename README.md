@@ -10,6 +10,7 @@ The simulation and control code came from AIPE-Simulation-Skills 0.2.1 in v0.3.0
 - **Executed switching simulation**: a typed circuit specification, SPS gate timing and an ngspice netlist generator for an ideal model (Level 1) and a behavioural non-ideal model (Level 2: dead time, output capacitance, body diode, leakage, DC-link parasitics); a runner that stores netlist, solver log, raw data, an HDF5 waveform dataset and an engineering summary with hashes, and that says so when a run failed or is not a periodic steady state.
 - **Control design**: discrete SPS modulator (limits, slew, timer quantisation, dead time), cycle-averaged plant, PI and 2P2Z compensators with z-plane margins, closed-loop host simulation with protection (nominal, fault and input-sag scenarios).
 - **Cross-check**: the analytical model against the executed simulation, quantity by quantity, at stated tolerances (`aipe-electrical dab-sim crosscheck`, `tests/test_dab_crosscheck.py`). At the 10 kW point every quantity agrees within 0.21 % (port powers within 0.04 %) when the analytical model is given the circuit's magnetising inductance. Without it the analytical secondary switching current is 14 % too low (28.6 A against 32.5 A simulated at L_m = 1 mH); the cross-check reports that number too ([docs/validation.md](docs/validation.md)).
+- **Component Stress**: the hand-over to device, magnetics, capacitor and thermal models in AIPE-Core's 0.2 format, from the analytical model, at the design's operating points (rated, partial load, reverse) and reduced from an executed run; the analytical and the simulated document of the 10 kW point agree within 0.24 % on every quantity a consumer reads, and the analytical one equals the fixture AIPE-Core generates independently ([docs/component-stress.md](docs/component-stress.md)).
 - Generic parts outside the topology unit: ngspice location, qualification, runner and raw-file reader; waveform metrics, dataset and steady-state detection; discrete controllers; Pareto helpers.
 - CCM sizing for buck, boost, inverting buck-boost, SEPIC and Cuk; first-order hard-switched buck losses.
 - Explicit semantics: SI units, turns ratio `N_p/N_s`, total primary-referred series inductance, phase shift sign (`phi > 0`: port 1 to port 2). ZVS is reported only as a necessary current-direction condition, never as "ZVS confirmed".
@@ -18,8 +19,8 @@ The simulation and control code came from AIPE-Simulation-Skills 0.2.1 in v0.3.0
 ## What the models do not cover
 
 - One topology (DAB) and one modulation scheme (SPS). Extended, dual and triple phase shift are not modelled.
-- The analytical model is a lossless idealisation: no dead time, no losses, stiff DC ports. The magnetising current is neglected unless you pass `l_magnetising` (`--l-magnetising`, key `l_magnetising_H`); neglecting it at the 10 kW point with L_m = 1 mH understates the secondary peak and switching current by 14 % (4 A) and the secondary RMS current by 2.1 %. The design sweep does not use it.
-- ZVS is a current-direction condition only. There is no charge-based ZVS check: output capacitance and dead time are not in the analytical model.
+- The analytical model is a lossless idealisation: no dead time, no losses, stiff DC ports. The magnetising current is neglected unless you pass `l_magnetising` (`--l-magnetising`, key `l_magnetising_H`, also on `design` and `sweep`); neglecting it at the 10 kW point with L_m = 1 mH understates the secondary peak and switching current by 14 % (4 A) and the secondary RMS current by 2.1 %.
+- ZVS is a current-direction condition only. There is no charge-based ZVS check: output capacitance and dead time are not in the analytical model. Its Component Stress marks every switching event accordingly (`commutation_basis: current_direction`); only a Level 2 simulation reads soft or hard from the drain-source voltage.
 - The simulation has dead time, output capacitance and losses only in the behavioural Level 2 model, with datasheet-sourced or assumed parameters. No manufacturer SPICE model is executed or bundled, and there is no comparison with another simulator or with a measurement.
 - The control baseline runs on a lossless cycle-averaged plant on the host. No firmware was built; loop margins are model margins.
 - No magnetics, thermal or cost model: the design-space sweep screens the electrical operating point only.
@@ -29,11 +30,12 @@ The simulation and control code came from AIPE-Simulation-Skills 0.2.1 in v0.3.0
 ```bash
 pip install -e ".[dev]"             # analytical models and their commands: standard library only
 pip install -e ".[dev,sim,plot]"    # plus simulation, waveform analysis, control design (numpy, h5py, PyYAML, matplotlib)
+pip install -e ".[dev,core]"        # plus Component Stress output (aipe-core 0.2.0 from GitHub)
 sudo apt-get install ngspice        # the solver, for executed simulations (Windows: set AIPE_NGSPICE or AIPE_TOOLS_DIR)
 python -m pytest
 ```
 
-Without the `sim` extra the simulation and control tests are not collected; without ngspice the solver tests are skipped. CI installs both and fails if any test is skipped.
+Without the `sim` extra the simulation and control tests are not collected, without `core` the Component Stress tests; without ngspice the solver tests are skipped. CI installs both and fails if any test is skipped.
 
 ## Usage
 
@@ -47,6 +49,10 @@ aipe-electrical ngspice doctor                                   # is ngspice in
 aipe-electrical dab-sim run --analytic-start --out runs/dab-l1   # execute the 10 kW Level 1 circuit
 aipe-electrical dab-sim crosscheck --out runs/crosscheck         # analytical against simulated, with differences
 aipe-electrical dab-control design                               # loop coefficients and margins
+
+aipe-electrical dab-sps stress --input examples/dab-10kw-sps.json --l-magnetising 1e-3 --output stress.json   # Component Stress
+aipe-electrical dab-sps stress-set --input examples/dab-10kw-sps.json --output stress/set.json                 # rated, partial load, reverse
+aipe-electrical dab-sim stress --run runs/dab-l1 --out stress-simulated.json                                   # from the executed run
 ```
 
 ```python
@@ -72,6 +78,8 @@ src/aipe_electrical/
                     waveform_analysis                summary of an executed run
                     modulator, plant, control_baseline   control
                     crosscheck                       analytical against simulated
+                    stress                           Component Stress from both
+  stress.py         Component Stress helpers         generic (AIPE-Core 0.2 contract)
   ngspice/          locate, runner, rawfile          generic
   waveforms/        piecewise, metrics, dataset, steady_state, plots
   control/          controllers, ztf
@@ -84,7 +92,7 @@ A second topology is one more sub-package under `topologies/` with the same part
 
 ## Project Information
 
-- Version: 0.3.0 (`aipe_electrical.__version__`)
+- Version: 0.4.0 (`aipe_electrical.__version__`)
 - Status: Alpha
 - Developer: Fulong Li
 - Organisation: Spirit Connect / AIPE Labs
@@ -95,6 +103,7 @@ A second topology is one more sub-package under `topologies/` with the same part
 
 - [AGENTS.md](AGENTS.md) — entry point for AI agents and scripts: every command, its input keys, output shape and exit status
 - [docs/models.md](docs/models.md) — SPS derivation, sign conventions, ZVS condition, limits, CCM and loss formulas
+- [docs/component-stress.md](docs/component-stress.md) — Component Stress output: the three producers, slots, what is exact and what is not
 - [docs/dab-simulation-models.md](docs/dab-simulation-models.md) — the Level 1 and Level 2 ngspice models and the numerical lessons behind them
 - [docs/dab-control.md](docs/dab-control.md) — digital SPS control baseline: modulator, plant, loops, protection
 - [docs/waveform-dataset.md](docs/waveform-dataset.md) — the `waveforms.h5` format other packages read

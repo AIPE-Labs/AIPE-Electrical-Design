@@ -43,6 +43,10 @@ def _optional_number(payload: Mapping[str, Any], key: str, default: float) -> fl
     return _number(payload, key) if payload.get(key) is not None else default
 
 
+def _optional_magnetising(payload: Mapping[str, Any]) -> float | None:
+    return _number(payload, "l_magnetising_H") if payload.get("l_magnetising_H") is not None else None
+
+
 def sps_operating_point_from_dict(payload: Mapping[str, Any]) -> tuple[dab_sps.SpsOperatingPoint, str]:
     """Build an operating point; the phase shift comes from exactly one of ``phi_rad``, ``phi_deg`` or ``power_W``.
 
@@ -62,7 +66,7 @@ def sps_operating_point_from_dict(payload: Mapping[str, Any]) -> tuple[dab_sps.S
         "l_series_total": _number(payload, "l_series_total_H"),
     }
     # Optional: magnetising inductance, primary referred. It does not change the power or the phase shift.
-    l_m = _number(payload, "l_magnetising_H") if payload.get("l_magnetising_H") is not None else None
+    l_m = _optional_magnetising(payload)
     key = given[0]
     if key == "phi_rad":
         return dab_sps.SpsOperatingPoint(**circuit, phi_rad=_number(payload, key), l_magnetising=l_m), "phi_rad"
@@ -85,7 +89,9 @@ def design_sps(payload: Mapping[str, Any]) -> dict:
     """Size the total series inductance for ``power_W`` at ``phi_deg``/``phi_rad`` (replaces ``dab_design``).
 
     Keys: ``v1_V``, ``v2_V``, ``power_W``, ``f_sw_Hz``, one of ``phi_deg``/``phi_rad``, optional
-    ``turns_ratio_np_ns`` (default: voltage-matching ratio ``V1/V2``).
+    ``turns_ratio_np_ns`` (default: voltage-matching ratio ``V1/V2``) and ``l_magnetising_H``
+    (magnetising inductance for the secondary-side currents and ZVS flag; adds the key
+    ``l_magnetising_H`` to the result).
     """
     given = [key for key in ("phi_rad", "phi_deg") if payload.get(key) is not None]
     if len(given) != 1:
@@ -99,10 +105,12 @@ def design_sps(payload: Mapping[str, Any]) -> dict:
         f_sw=_number(payload, "f_sw_Hz"),
         phi_rad=phi,
         turns_ratio_np_ns=n,
+        l_magnetising=_optional_magnetising(payload),
     )
     report = dab_sps.analyse(op)
     derived = report["derived"]
     return {
+        **({} if op.l_magnetising is None else {"l_magnetising_H": op.l_magnetising}),
         "model": report["model"],
         "model_version": report["model_version"],
         "turns_ratio_np_ns": op.turns_ratio_np_ns,
@@ -159,7 +167,8 @@ def sps_sweep(payload: Mapping[str, Any]) -> dict:
 
     Keys: ``v1_V``, ``v2_V``, ``power_W``, lists ``f_sw_Hz``, ``turns_ratio_np_ns`` and
     ``l_series_total_H`` (a single number is accepted as a one-element list), optional
-    ``require_zvs_current_direction`` (false) and ``pareto_objectives`` (list of names from
+    ``require_zvs_current_direction`` (false), ``l_magnetising_H`` (one magnetising inductance for all
+    points; changes the secondary currents and the secondary ZVS flag) and ``pareto_objectives`` (list of names from
     :data:`aipe_electrical.topologies.dab.sweep.OBJECTIVES`; when given, ``pareto_front``
     holds the non-dominated points).
     """
@@ -177,6 +186,7 @@ def sps_sweep(payload: Mapping[str, Any]) -> dict:
         turns_ratios_np_ns=ratios,
         series_inductances=inductances,
         require_zvs_current_direction=require,
+        l_magnetising=_optional_magnetising(payload),
     )
     result: dict[str, Any] = {
         "model": dab_sps.MODEL_ID,

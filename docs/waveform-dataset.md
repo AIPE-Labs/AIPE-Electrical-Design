@@ -31,6 +31,7 @@ Format tag: `aipe-waveform-dataset/0.1` (constant `aipe_electrical.waveforms.dat
 | `i_m` | A | magnetising current, primary referred |
 | `i_s`, `i_p_ideal` | A | secondary current out of the transformer into node `c`; `i_p_ideal = i_s / n` |
 | `i_dc1`, `i_dc2` | A | DC current into the converter from port 1; out of the converter into port 2 |
+| `i_bridge1`, `i_bridge2` | A | DC-side current of each bridge (added in 0.4.0): `i_S1 + i_S3` from the port-1 DC node into bridge 1; `-(i_S5 + i_S7)` from bridge 2 into the port-2 DC node. With `i_dc1`, `i_dc2` they give the capacitor currents |
 | `p_1`, `p_2` | W | instantaneous power entering from port 1; leaving into port 2 |
 | `i_S1` ... `i_S8` | A | switch-pair (channel plus antiparallel diode) current, positive drain to source |
 | `v_ds_S1` ... `v_ds_S8` | V | drain-source voltages |

@@ -1,5 +1,64 @@
 # Changelog
 
+## 0.4.0 — 2026-12-02
+
+This repository now produces Component Stress, the hand-over to component-level models defined by
+AIPE-Core 0.2.0, for the dual active bridge: from the analytical model, at the design's operating points,
+and from an executed ngspice run. Everything that existed keeps its output: every JSON report and every
+command of 0.3.0 is unchanged (checked byte for byte on `dab-sps analyse`, `design` and `sweep`).
+
+**Why 0.4.0:** one new capability, three new commands, one new optional dependency. Nothing was removed.
+
+### Added
+
+- `aipe_electrical.topologies.dab.stress`: `analytical_stress(op)`, `analytical_stress_set(rated)` and
+  `simulated_stress(run_dir)`, returning `aipe_core.ComponentStress` / `StressSet`. They build AIPE-Core's
+  typed objects and write through AIPE-Core's writer after its checker has passed.
+  - Analytical: two switch classes with half-period shifts, exact linear pieces, with or without the
+    magnetising inductance; every switching event is marked `commutation_basis: current_direction`.
+  - Set: rated, half load, one-fifth load and rated in reverse, each with its role. No voltage corner
+    (the specification here has fixed port voltages) and no weights (it has no mission profile).
+  - Simulated: one class per switch position, every solver sample a breakpoint, events at the gate edges with
+    the leg current at the edge, soft or hard from the drain-source voltage where the netlist has dead time
+    (`voltage_waveform`) and from the current direction where it has none. Refuses a run that is not a valid
+    periodic steady state.
+- `aipe_electrical.stress`: what every topology shares (linear pieces to Core waveforms, ideal switch
+  position from its gate-on windows, `write_stress`, `stress_scalars`, `compare_stress`, `format_comparison`).
+- Commands `aipe-electrical dab-sps stress`, `dab-sps stress-set` and `dab-sim stress --run DIR`.
+- `aipe-electrical dab-sim crosscheck` also compares the Component Stress of both models (83 quantities per
+  slot), writes `stress-analytical.json`, `stress-simulated.json` and `stress-comparison.md`, and adds
+  `component_stress` to `crosscheck.json`. Measured at the 10 kW point with ngspice 42: largest difference
+  0.24 % (a peak current); switch RMS currents within 0.03 %, event currents within 0.21 %, capacitor RMS
+  currents within 0.15 %, flux-linkage swings within 0.19 %; event counts and soft/hard labels equal.
+- The analytical document equals AIPE-Core's own fixtures for 10 kW and 5 kW (`examples/dab-10kw/` at Core
+  v0.2.0, copies under `tests/data/core-0.2.0/`): structure, labels and numbers to 1e-8; only ids,
+  descriptions and provenance texts differ. Nothing in Core's fixture was found wrong.
+- Waveform dataset: channels `i_bridge1` and `i_bridge2`, the DC-side currents of the two bridges, from which
+  the reduction derives the capacitor currents. Channels were added, none changed
+  (`aipe-waveform-dataset/0.1`); the netlist is unchanged, so `netlist_sha256` values are those of 0.3.0,
+  while `dataset_sha256` differs because the hash covers every channel.
+- `design_for_power(..., l_magnetising=...)`, `sweep_sps_designs(..., l_magnetising=...)`, key
+  `l_magnetising_H` and flag `--l-magnetising` on `dab-sps design` and `dab-sps sweep`: the magnetising
+  current enters their secondary currents and the secondary ZVS current-direction flag (and the sweep's
+  `--require-zvs-current-direction` filter). The result gains the key `l_magnetising_H` only when it is given.
+- Optional extra `core` (`aipe-core[validation]` 0.2.0 from its Git tag). Without it the Component Stress
+  commands say which extra to install and the cross-check reports the comparison as not available.
+- `docs/component-stress.md`; CI validates the produced documents with `aipe-core validate` and runs the
+  analytical Component Stress tests in the job that has no numpy.
+
+### Changed
+
+- `crosscheck.json` has the additional key `component_stress`, and `all_within_tolerance` is false when
+  that comparison fails. The rows and their tolerances are those of 0.3.0.
+- `aipe.yaml`: capability `component-stress-production` added. The `compatibility` fields stay at `0.1.x`
+  although the output uses AIPE-Core 0.2.0, until the Registry schema accepts `0.2.x`.
+
+### Limits that remain
+
+The ZVS limits (`zvs_phase_shift_limits`) are still the classical current-direction ones. There is no
+charge-based ZVS check and no dead time in the analytical model; its Component Stress says so on every
+switching event. Component Stress is steady state only. One topology, one modulation scheme.
+
 ## 0.3.0 — 2026-12-01
 
 Circuit simulation and control design of the dual active bridge move here from AIPE-Simulation-Skills.

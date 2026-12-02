@@ -340,8 +340,12 @@ def design_for_power(
     f_sw: float,
     phi_rad: float,
     turns_ratio_np_ns: float | None = None,
+    l_magnetising: float | None = None,
 ) -> SpsOperatingPoint:
     """Operating point whose total series inductance transfers ``p`` at ``phi_rad``.
+
+    ``l_magnetising`` (optional) is carried into the operating point; it does not change the sized
+    inductance, only the secondary-side currents and the secondary ZVS current-direction flag.
 
     Replaces the historical ``pea.tools.calculator.dab_design``: when ``turns_ratio_np_ns``
     is omitted the voltage-matching ratio ``N_p/N_s = V1/V2`` (``d = 1``) is used, and the
@@ -355,7 +359,15 @@ def design_for_power(
         else _positive("turns_ratio_np_ns", turns_ratio_np_ns)
     )
     l_total = series_inductance_for_power(v1=v1, v2=v2, turns_ratio_np_ns=n, f_sw=f_sw, phi_rad=phi_rad, p=p)
-    return SpsOperatingPoint(v1=v1, v2=v2, turns_ratio_np_ns=n, f_sw=f_sw, l_series_total=l_total, phi_rad=phi_rad)
+    return SpsOperatingPoint(
+        v1=v1,
+        v2=v2,
+        turns_ratio_np_ns=n,
+        f_sw=f_sw,
+        l_series_total=l_total,
+        phi_rad=phi_rad,
+        l_magnetising=l_magnetising,
+    )
 
 
 # ---------------------------------------------------------------- waveforms
@@ -568,7 +580,7 @@ class ZvsCurrentDirectionLimits:
     ``|phi| > pi (1 - d) / 2``; for ``d >= 1`` the roles swap and the primary needs
     ``|phi| > pi (1 - 1/d) / 2``. Valid for both power-flow directions. These classical limits are those
     of the model without magnetising current; a magnetising inductance lowers the secondary limit, which
-    :func:`switching_currents` reflects and these limits do not.
+    :func:`switching_currents` (and with it the design and sweep flags) reflects and these limits do not.
     """
 
     d: float

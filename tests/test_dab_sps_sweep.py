@@ -84,3 +84,24 @@ def test_reverse_power_and_invalid_inputs():
         )
     with pytest.raises(ValueError):
         sweep.pareto_sps_designs(pts, objectives=("cost",))
+
+
+def test_magnetising_inductance_enters_the_secondary_currents_and_the_secondary_zvs_flag():
+    """V2' = 780 V against 800 V at light load (500 W): without magnetising current the secondary bridge fails its
+    current-direction condition; 2 mH of magnetising inductance (0.98 A peak) restores it. Primary unchanged."""
+    common = {"v1": 800.0, "v2": 390.0, "p": 500.0, "switching_frequencies": [100e3], "turns_ratios_np_ns": [2.0],
+              "series_inductances": [35e-6]}  # fmt: skip
+    (plain,) = sweep.sweep_sps_designs(**common)
+    (with_lm,) = sweep.sweep_sps_designs(**common, l_magnetising=2e-3)
+    assert plain.secondary_zvs_current_direction_ok is False and with_lm.secondary_zvs_current_direction_ok is True
+    assert plain.primary_zvs_current_direction_ok == with_lm.primary_zvs_current_direction_ok
+    assert (plain.i_rms_primary, plain.i_peak_primary, plain.power) == (
+        with_lm.i_rms_primary,
+        with_lm.i_peak_primary,
+        with_lm.power,
+    )
+    assert with_lm.i_peak_secondary != plain.i_peak_secondary
+    assert "l_magnetising_H" not in plain.to_dict() and with_lm.to_dict()["l_magnetising_H"] == 2e-3
+    # the filter uses the same flags
+    assert sweep.sweep_sps_designs(**common, require_zvs_current_direction=True) == []
+    assert len(sweep.sweep_sps_designs(**common, require_zvs_current_direction=True, l_magnetising=2e-3)) == 1

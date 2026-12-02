@@ -122,6 +122,23 @@ def build_dataset(plot, spec: DabCircuitSpec, run_record: dict, metadata: dict) 
         ds.add(f"i_{s}", np.real(g(f"i(Vs{s})")), "A", f"{s} switch-pair current", "positive = drain to source")
         ds.add(f"v_ds_{s}", v_drain - v_source, "V", f"{s} drain-source voltage")
         ds.add(f"g_{s}", np.real(g(f"v(g{s[1]})")), "V", f"{s} gate signal")
+    # DC-side bridge currents by Kirchhoff's current law at the DC nodes: the two high-side positions of a
+    # bridge carry everything that leaves p_pos into bridge 1 and that enters s_pos from bridge 2. The
+    # Component Stress reduction derives the capacitor currents from them.
+    ds.add(
+        "i_bridge1",
+        ds.get("i_S1") + ds.get("i_S3"),
+        "A",
+        "bridge 1 DC-side current i_S1 + i_S3",
+        "positive from the port-1 DC node into the bridge",
+    )
+    ds.add(
+        "i_bridge2",
+        -(ds.get("i_S5") + ds.get("i_S7")),
+        "A",
+        "bridge 2 DC-side current -(i_S5 + i_S7)",
+        "positive from the bridge into the port-2 DC node",
+    )
     return ds
 
 

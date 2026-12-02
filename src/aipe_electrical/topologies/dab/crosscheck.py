@@ -430,10 +430,55 @@ def crosscheck_operating_point(
         ),
     }
     out.mkdir(parents=True, exist_ok=True)
+    report["component_stress"] = _component_stress_check(spec, result, out)
+    if report["component_stress"]["available"]:
+        report["all_within_tolerance"] = bool(
+            report["all_within_tolerance"] and report["component_stress"]["all_within_tolerance"]
+        )
     (out / "crosscheck.json").write_text(json.dumps(report, indent=2, sort_keys=True, default=str), encoding="utf-8")
     (out / "crosscheck.md").write_text(format_crosscheck_table(report), encoding="utf-8", newline="\n")
     report["report_path"] = str(out / "crosscheck.json")
     return report
+
+
+def _component_stress_check(spec: DabCircuitSpec, result, out: Path) -> dict:
+    """Component Stress (AIPE-Core 0.2) of the same point from both models, compared as a consumer reads it.
+
+    The analytical document always includes the specification's magnetising inductance: the comparison is
+    on the hand-over to component models, where the secondary-side currents matter. Writes
+    ``stress-analytical.json``, ``stress-simulated.json`` and ``stress-comparison.md`` into ``out``. Without
+    aipe-core (extra ``core``) the check is reported as not available and the cross-check stands on its rows.
+    """
+    try:
+        from aipe_electrical import stress as generic
+        from aipe_electrical.topologies.dab import stress as dab_stress
+
+        generic.require_core()
+    except ModuleNotFoundError as exc:
+        return {"available": False, "reason": str(exc)}
+    if not (result.succeeded and result.valid):
+        return {"available": False, "reason": "the run is not a valid periodic steady state"}
+    analytical = dab_stress.analytical_stress(operating_point_of(spec, True), "stress.dab-crosscheck-analytical")
+    simulated = dab_stress.simulated_stress(result.run_dir, "stress.dab-crosscheck-simulated")
+    generic.write_stress(analytical, out / "stress-analytical.json")
+    generic.write_stress(simulated, out / "stress-simulated.json")
+    comparison = generic.compare_stress(analytical, simulated)
+    (out / "stress-comparison.md").write_text(generic.format_comparison(comparison), encoding="utf-8", newline="\n")
+    worst = max(comparison["rows"], key=lambda r: abs(r["relative_difference"]))
+    return {
+        "available": True,
+        "all_within_tolerance": comparison["all_within_tolerance"],
+        "max_abs_relative_difference": comparison["max_abs_relative_difference"],
+        "largest_difference": {k: worst[k] for k in ("slot", "quantity", "reference", "other", "relative_difference")},
+        "rows_compared": len(comparison["rows"]),
+        "mismatches": comparison["mismatches"],
+        "rows": comparison["rows"],
+        "documents": {
+            "analytical": str(out / "stress-analytical.json"),
+            "simulated": str(out / "stress-simulated.json"),
+            "comparison": str(out / "stress-comparison.md"),
+        },
+    }
 
 
 def format_crosscheck_table(report: dict) -> str:
@@ -470,6 +515,20 @@ def format_crosscheck_table(report: dict) -> str:
             + "."
         )
     lines.append("")
+    stress = report.get("component_stress") or {}
+    if stress.get("available"):
+        worst = stress["largest_difference"]
+        lines.append("")
+        lines.append(
+            f"Component Stress (AIPE-Core 0.2) of the same point from both models: {stress['rows_compared']} "
+            f"quantities compared per slot, {'all within tolerance' if stress['all_within_tolerance'] else 'NOT all within tolerance'}; "
+            f"largest difference {worst['relative_difference'] * 100:+.3f} % ({worst['slot']}, {worst['quantity']}: "
+            f"{worst['reference']:.6g} analytical, {worst['other']:.6g} simulated)."
+            + "".join(f" MISMATCH: {text}." for text in stress["mismatches"])
+        )
+    elif stress:
+        lines.append("")
+        lines.append(f"Component Stress comparison not made: {stress['reason']}.")
     non_ideal = sim.get("non_idealities") or {}
     lines.append(
         f"ngspice {sim.get('ngspice_version') or '?'} on {sim.get('platform') or '?'}; Level {sim['level']} netlist, status {sim['status']}, "

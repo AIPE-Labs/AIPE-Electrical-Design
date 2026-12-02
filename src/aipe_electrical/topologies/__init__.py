@@ -11,10 +11,12 @@ A topology unit holds everything this repository knows about that topology at ci
 ``modulator``, ``plant``,   modulator, averaged control plant and the closed-loop control baseline
 ``control_baseline``
 ``crosscheck``              analytical against simulated results at stated tolerances
+``stress``                  AIPE-Core Component Stress from the analytical model and from an executed run
 ==========================  =====================================================================
 
 Generic parts live outside: :mod:`aipe_electrical.ngspice`, :mod:`aipe_electrical.waveforms`,
-:mod:`aipe_electrical.control`, :mod:`aipe_electrical.optimisation`. Adding a topology means adding
+:mod:`aipe_electrical.control`, :mod:`aipe_electrical.optimisation`, :mod:`aipe_electrical.stress`.
+Adding a topology means adding
 one sub-package here with the same parts and a cross-check test; nothing generic has to change.
 
 Available: :mod:`aipe_electrical.topologies.dab` (dual active bridge, single phase shift).

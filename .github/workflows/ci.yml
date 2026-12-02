@@ -27,6 +27,18 @@ jobs:
         run: |
           aipe-electrical dab-sps analyse --input examples/dab-10kw-sps.json --output /tmp/analysis.json
           aipe-electrical dab-sim netlist --out /tmp/dab-level1.cir
+      - name: Add aipe-core only (Component Stress from the analytical model needs nothing else)
+        run: |
+          python -m pip install -e ".[dev,core]"
+          python -c "import importlib.util as u; assert not any(u.find_spec(m) for m in ('numpy', 'h5py', 'yaml', 'matplotlib'))"
+      - name: Analytical and Component Stress tests without numpy
+        run: python -m pytest -q
+      - name: Component Stress documents of the 10 kW DAB pass AIPE-Core's checker
+        run: |
+          aipe-electrical dab-sps stress --input examples/dab-10kw-sps.json --output stress/analytical.json
+          aipe-electrical dab-sps stress --input examples/dab-10kw-sps.json --l-magnetising 1e-3 --output stress/analytical-with-lm.json
+          aipe-electrical dab-sps stress-set --input examples/dab-10kw-sps.json --l-magnetising 1e-3 --output stress/set/stress-set.json
+          aipe-core validate stress/*.json stress/set/*.json
 
   full:
     name: all tests with ngspice (Python ${{ matrix.python-version }})
@@ -40,8 +52,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python-version }}
-      - name: Install the package with the simulation, plotting and development extras
-        run: python -m pip install -e ".[dev,sim,plot]"
+      - name: Install the package with the simulation, plotting, Component Stress and development extras
+        run: python -m pip install -e ".[dev,sim,plot,core]"
       - name: Install ngspice (Ubuntu package) so the solver-marked tests execute instead of skipping
         run: sudo apt-get update && sudo apt-get install -y ngspice
       - name: Report solver availability
@@ -72,14 +84,23 @@ jobs:
         run: |
           set -o pipefail  # exit code 0: valid steady state and every quantity inside its tolerance
           aipe-electrical dab-sim crosscheck --out ci-dab-crosscheck | tee crosscheck.txt
+          aipe-core validate ci-dab-crosscheck/stress-analytical.json ci-dab-crosscheck/stress-simulated.json
           {
             echo "### Analytical SPS model against ngspice Level 1 (800 V -> 400 V, 100 kHz, 22.5 deg, 10 kW)"
             echo
             cat ci-dab-crosscheck/crosscheck.md
+            echo
+            echo "<details><summary>Component Stress of both models, per slot</summary>"
+            echo
+            cat ci-dab-crosscheck/stress-comparison.md
+            echo
+            echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Executed Level 2 DAB run with the specification recorded by AIPE-Workflows
         run: |
           aipe-electrical dab-sim run --spec tests/data/dab-10kw-level2-spec.json --out ci-dab-level2
+          aipe-electrical dab-sim stress --run ci-dab-level2 --out ci-dab-level2/component-stress.json
+          aipe-core validate ci-dab-level2/component-stress.json
           python -c "import json; s = json.load(open('ci-dab-level2/summary.json')); print({'status': s['status'], 'P_out_W': round(s['ports']['port2']['power_avg']['value'], 1), 'loss_W': round(s['ports']['loss_total']['value'], 1), 'solver': s['run']['solver']})"
       - name: Keep solver logs, netlists, summaries and the cross-check report
         if: always()

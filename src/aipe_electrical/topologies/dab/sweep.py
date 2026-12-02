@@ -45,7 +45,9 @@ class SpsSweepPoint:
 
     def to_dict(self) -> dict:
         op = self.operating_point
+        magnetising = {} if op.l_magnetising is None else {"l_magnetising_H": op.l_magnetising}
         return {
+            **magnetising,
             "v1_V": op.v1,
             "v2_V": op.v2,
             "turns_ratio_np_ns": op.turns_ratio_np_ns,
@@ -86,12 +88,17 @@ def sweep_sps_designs(
     turns_ratios_np_ns: Iterable[float],
     series_inductances: Iterable[float],
     require_zvs_current_direction: bool = False,
+    l_magnetising: float | None = None,
 ) -> list[SpsSweepPoint]:
     """Evaluate the lossless SPS model on the Cartesian product of the three parameter lists.
 
     ``p`` is the signed required power (W); infeasible combinations (``|p|`` above the SPS
     maximum) are skipped. With ``require_zvs_current_direction`` only points meeting both
     bridges' current-direction conditions are returned.
+
+    ``l_magnetising`` (optional, H, primary referred, the same for every point) adds the magnetising
+    current to the secondary RMS and peak currents and to the secondary ZVS current-direction flag;
+    the primary-side quantities and the power do not depend on it.
     """
     if isinstance(p, bool) or not isinstance(p, (int, float)) or not math.isfinite(p) or p == 0:
         raise ValueError("p must be a finite non-zero power in W")
@@ -106,7 +113,13 @@ def sweep_sps_designs(
                     v1=v1, v2=v2, turns_ratio_np_ns=n, f_sw=f_sw, l_series_total=l_total, p=p
                 )
                 op = dab_sps.SpsOperatingPoint(
-                    v1=v1, v2=v2, turns_ratio_np_ns=n, f_sw=f_sw, l_series_total=l_total, phi_rad=phi
+                    v1=v1,
+                    v2=v2,
+                    turns_ratio_np_ns=n,
+                    f_sw=f_sw,
+                    l_series_total=l_total,
+                    phi_rad=phi,
+                    l_magnetising=l_magnetising,
                 )
                 sw = dab_sps.switching_currents(op)
                 if require_zvs_current_direction and not (
@@ -115,6 +128,11 @@ def sweep_sps_designs(
                     continue
                 i_rms = dab_sps.current_rms(op)
                 i_pk = dab_sps.current_peak(op)
+                if l_magnetising is None:
+                    i_rms_secondary, i_pk_secondary = i_rms * n, i_pk * n
+                else:
+                    i_rms_secondary = dab_sps.secondary_current_rms(op)
+                    i_pk_secondary = dab_sps.secondary_current_peak(op)
                 points.append(
                     SpsSweepPoint(
                         operating_point=op,
@@ -123,8 +141,8 @@ def sweep_sps_designs(
                         power_headroom=p_max / abs(p),
                         i_rms_primary=i_rms,
                         i_peak_primary=i_pk,
-                        i_rms_secondary=i_rms * n,
-                        i_peak_secondary=i_pk * n,
+                        i_rms_secondary=i_rms_secondary,
+                        i_peak_secondary=i_pk_secondary,
                         primary_zvs_current_direction_ok=sw.primary_zvs_current_direction_ok,
                         secondary_zvs_current_direction_ok=sw.secondary_zvs_current_direction_ok,
                     )
