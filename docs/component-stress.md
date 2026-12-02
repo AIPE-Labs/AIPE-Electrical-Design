@@ -103,7 +103,9 @@ whose summary is not a valid periodic steady state.
 
 `aipe_electrical.stress.stress_scalars(stress)` returns what a consumer takes from a document, computed with
 Core's own methods and per slot (class stress shifted to the slot): switch RMS, average and peak currents,
-blocking voltage, and per kind of event its rate, mean current, mean voltage and commutation labels; winding
+blocking voltage, and per kind of event its rate, mean current, mean voltage, the mean magnitude of the
+current at its hard events (since v0.5.0: over a sine the signed mean is near zero and says little) and
+commutation labels; winding
 RMS currents, flux-linkage swing and DC bias; capacitor RMS current and DC voltage.
 `compare_stress(reference, other)` compares two documents of the same design on these, slot by slot, with the
 tolerances of the cross-check (RMS, averages and voltages 1 %, peaks 2 %, event currents 3 %); event counts
@@ -111,12 +113,30 @@ and soft/hard labels must be equal. `aipe-electrical dab-sim crosscheck` runs it
 simulated document of the same point, writes both documents and the table, and fails if a row is outside its
 tolerance. The measured differences are in [validation.md](validation.md).
 
+## The three-phase inverter
+
+`aipe_electrical.topologies.three_phase_inverter.stress` has the same three producers
+(`analytical_stress`, `analytical_stress_set`, `simulated_stress`; commands `inverter-spwm stress`,
+`inverter-spwm stress-set`, `inverter-sim stress --run DIR`). Slots: `switch.a-high` ... `switch.c-low`,
+`magnetic.phase-inductor-a` ... `-c`, `capacitor.dc-link`; one document covers one fundamental period
+(`switching_periods` = pulse number). With a pulse number that is an odd multiple of three the analytical
+document has one switch class with six time shifts; otherwise, and always in the simulated document, one
+class per slot. The analytical document of the 100 kW point equals AIPE-Core's own fixture. A simulated
+document merges runs of samples on a straight line within a stated tolerance (25.6 MB to 1.45 MB), see
+[three-phase-inverter.md](three-phase-inverter.md).
+
 ## Adding it to another topology
 
-The topology-independent part is `aipe_electrical/stress.py`: linear pieces to Core waveforms
-(`pieces_of`, `wrap_pieces`, `to_waveform`), the stress of an ideal switch position from its gate-on windows
-(`ideal_switch_stress`), provenance, validation and writing (`write_stress`), `stress_scalars` and
-`compare_stress`. A topology unit adds its own `stress.py` with the slots and the producers.
+The topology-independent parts are:
+
+- `aipe_electrical/stress.py`: linear pieces to Core waveforms (`pieces_of`, `wrap_pieces`, `to_waveform`),
+  the stress of an ideal switch position from its gate-on windows (`ideal_switch_stress`), provenance, sets of
+  design points (`stress_set`), validation and writing (`write_stress`), `stress_scalars` and `compare_stress`;
+- `aipe_electrical/stress_reduction.py`: a window of solver samples (`SampledWindow`: channels, Core
+  waveforms, zero-mean flux linkage, gate edges) and the stress of one switch position from its current, gate
+  and voltage channels (`switch_position_stress`).
+
+A topology unit adds its own `stress.py` with the slots, the provenance and the choice of channels.
 
 ## Limits
 
@@ -125,4 +145,6 @@ The topology-independent part is `aipe_electrical/stress.py`: linear pieces to C
   current-direction conditions and its switching currents are those of an ideal commutation.
 - The simulated producer is as good as the netlist: behavioural device models with datasheet-sourced or
   assumed parameters, no manufacturer SPICE model, no comparison with a measurement.
-- A simulated document holds every solver sample; nothing is thinned or averaged.
+- A simulated DAB document holds every solver sample; nothing is thinned or averaged. A simulated inverter
+  document merges samples on a straight line within the tolerance its provenance states (default 1e-4 of the
+  channel's largest magnitude); switching events are never merged.

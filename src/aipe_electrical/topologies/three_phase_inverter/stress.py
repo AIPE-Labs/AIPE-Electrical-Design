@@ -38,6 +38,7 @@ __all__ = [
     "analytical_stress",
     "analytical_stress_set",
     "default_design_points",
+    "simulated_stress",
     "slots",
 ]
 
@@ -288,4 +289,161 @@ def analytical_stress_set(
         "Three-phase two-level inverter, sine-triangle PWM: analytical Component Stress at the design's operating points.",
         weight_basis,
         as_files,
+    )
+
+
+# ------------------------------------------------------------------ simulated
+
+
+def simulated_stress(
+    run_dir,
+    identifier: str | None = None,
+    current_threshold: float = 1e-4,
+    linear_tolerance: float = 1e-4,
+):
+    """``aipe_core.ComponentStress`` reduced from the waveform dataset of an executed inverter run.
+
+    ``run_dir`` is a directory written by
+    :func:`aipe_electrical.topologies.three_phase_inverter.run.run_inverter`. The document covers the
+    last simulated fundamental period, which the run's summary has checked against the period before.
+    Raises ``ValueError`` when the run is not a valid periodic steady state.
+
+    One class per switch position and per inductor, without time shifts: nothing is assumed symmetric.
+    The reduction is the shared one (:mod:`aipe_electrical.stress_reduction`): conduction intervals
+    from the samples, events at the gate edges with the leg current at the edge, a reverse-recovery
+    event where the leg current is still reverse for a position when its complement turns on, soft or
+    hard from the current direction because the netlist has no dead time.
+
+    A fundamental period holds some 45 000 solver samples, a hundred times more than the waveform has
+    corners. Runs of samples that lie within ``linear_tolerance`` (relative to the channel's largest
+    magnitude) of a straight line are merged; ``0`` keeps every sample. The switching events are not
+    touched. The DC-link capacitor carries the alternating part of the bridge input current (dataset
+    channel ``i_bridge``): the DC link of the netlist is a stiff source.
+    """
+    import numpy as np
+
+    from aipe_electrical.stress_reduction import SampledWindow, switch_position_stress
+    from aipe_electrical.topologies.three_phase_inverter.netlist import COMPLEMENT, HIGH_SIDE, PHASES, SWITCHES
+    from aipe_electrical.topologies.three_phase_inverter.run import load_run
+
+    core = generic.require_core()
+    spec, summary, run, ds = load_run(run_dir)
+    if not summary.get("valid"):
+        reason = summary.get("steady_state", {}).get("reason", summary.get("status"))
+        raise ValueError(f"the run in {run_dir} is not a valid periodic steady state ({reason}); no stress is derived")
+    op = spec.operating_point()
+    T = spec.period
+    window = SampledWindow(ds, summary["window"]["t0"], summary["window"]["t1"], linear_tolerance)
+    solver = summary.get("run", {}).get("solver")
+    prov = generic.provenance(
+        "simulated",
+        "ideal_switching",
+        f"ngspice transient of the generated three-phase inverter netlist with ideal elements (specification {spec.name})",
+        [
+            f"ngspice {solver}; netlist SHA-256 {summary.get('run', {}).get('netlist_sha256')}; maximum step "
+            f"T_sw/{spec.sim.max_step_fraction}.",
+            f"Reduced from the last of {spec.sim.periods} simulated fundamental periods; t = 0 is the start of a "
+            "carrier period.",
+            (
+                f"Runs of solver samples within {linear_tolerance:g} of the channel's largest magnitude of a straight "
+                "line are merged into one piece; switching events are untouched."
+                if linear_tolerance > 0
+                else "Every solver sample is a breakpoint; nothing is merged."
+            ),
+            f"Stiff DC link; phase resistance {spec.r_phase:g} Ohm, switch on-resistance {spec.switch.r_on:g} Ohm; "
+            f"{spec.l_phase:g} H per phase into a sinusoidal source in star (star point referenced through "
+            f"{spec.neutral_resistance:g} Ohm).",
+            "Gate edges at the switching instants of the sine-triangle modulator, no dead time: soft or hard is "
+            "decided from the current direction at the gate edge, a necessary condition only.",
+            "DC-link capacitor current: the alternating part of the bridge input current.",
+            "Ideal SPICE primitives only; no device model.",
+        ],
+        [
+            {
+                "uri": "waveforms.h5",
+                "media_type": "application/x-hdf5",
+                "sha256": run.get("run", {}).get("dataset_file_sha256"),
+                "role": "waveform-dataset",
+                "description": f"aipe-waveform-dataset/0.1, content hash {ds.sha256()}",
+            }
+        ],
+    )
+    i_scale = max(float(np.max(np.abs(window.channel(f"i_{s}")))) for s in SWITCHES)
+    names = {s: switch_slot_id(PHASES.index(s[0].lower()), "high" if s in HIGH_SIDE else "low") for s in SWITCHES}
+    switch_classes = {}
+    for s in SWITCHES:
+        symmetry_class = f"class.switch-{names[s].split('.', 1)[1]}"
+        switch_classes[symmetry_class] = switch_position_stress(
+            window,
+            symmetry_class,
+            current=f"i_{s}",
+            gate=f"g_{s}",
+            v_ds=f"v_ds_{s}",
+            complement_current=f"i_{COMPLEMENT[s]}",
+            complement_gate=f"g_{COMPLEMENT[s]}",
+            gate_level=spec.switch.gate_voltage / 2,
+            current_threshold=current_threshold * i_scale,
+            edge_slack=0.25 * spec.switch.gate_rise_fall,
+            settle_time=4 * spec.t_max,
+            read_voltage_waveform=False,
+            provenance=prov,
+            description=f"From channels i_{s}, g_{s}, v_ds_{s}.",
+        )
+    magnetic_classes = {}
+    for name in PHASES:
+        current = window.channel(f"i_{name}")
+        symmetry_class = f"class.phase-inductor-{name}"
+        magnetic_classes[symmetry_class] = core.MagneticStress(
+            symmetry_class,
+            window.span,
+            {"winding.phase-inductor": window.waveform(current, "A", "Out of the bridge.")},
+            "winding.phase-inductor",
+            window.flux_linkage(
+                window.channel(f"v_L{name}"), "Running integral of the inductor voltage (channel v_L)."
+            ),
+            window.mean(current),
+            prov,
+        )
+    bridge = window.channel("i_bridge")
+    capacitor = window.mean(bridge) - bridge
+    switch_slots, magnetic_slots, capacitor_slots = slots(T, spec.l_phase, False)
+    switch_slots = tuple(
+        core.Slot(slot.id, "switch", f"class.switch-{slot.id.split('.', 1)[1]}", 0.0, slot.group, slot.description)
+        for slot in switch_slots
+    )
+    name = identifier or "stress.inverter-simulated"
+    return core.ComponentStress(
+        id=name,
+        topology=TOPOLOGY,
+        operating_point=_operating_point(
+            name.replace("stress.", "operating-point.", 1),
+            op,
+            summary["ac_side"]["power_avg"]["value"],
+            summary["dc_link"]["voltage_avg"]["value"],
+            f"Operating point of the executed run {spec.name}: output power is the simulated average delivered to "
+            "the source; not a measurement.",
+        ),
+        provenance=prov,
+        period=window.span,
+        switching_periods=spec.pulses,
+        periodic=True,
+        switch_slots=switch_slots,
+        magnetic_slots=magnetic_slots,
+        capacitor_slots=capacitor_slots,
+        switch_classes=switch_classes,
+        magnetic_classes=magnetic_classes,
+        capacitor_classes={
+            CAPACITOR_CLASS: core.CapacitorStress(
+                CAPACITOR_CLASS,
+                window.span,
+                summary["dc_link"]["voltage_avg"]["value"],
+                window.waveform(capacitor - window.mean(capacitor), "A", "Into the positive terminal."),
+                (),
+                None,
+                prov,
+                description="Stiff DC link: the alternating part of the bridge input current.",
+            )
+        },
+        description="Executed ngspice run of the three-phase two-level inverter with ideal elements, reduced to "
+        "Component Stress. A simulation result, not a measurement.",
     )

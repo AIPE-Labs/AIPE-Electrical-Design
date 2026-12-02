@@ -1,5 +1,91 @@
 # Changelog
 
+## 0.5.0 — 2026-12-02
+
+A second topology unit: the three-phase two-level inverter with sine-triangle PWM, with the same parts as
+the dual active bridge. Adding it showed where the layout of 0.4.0 was not yet right, and that was fixed in
+the same release. Every command and JSON report of 0.4.0 is unchanged.
+
+**Why 0.5.0:** a new topology, nine new commands, five new shared modules. Nothing was removed.
+
+### Added
+
+- `aipe_electrical.topologies.three_phase_inverter` ([docs/three-phase-inverter.md](docs/three-phase-inverter.md)):
+  - `spwm` (standard library only): `SpwmOperatingPoint`, `solve` (a switched ideal model: every switching
+    instant of sine-triangle PWM with natural sampling, linear current pieces, the six switch positions split
+    into forward and reverse conduction, the DC-link capacitor current), `fundamental`, `closed_form_stress`
+    (the classical ripple-free results), `analyse`. Its docstring and the document state what a space-vector
+    variant would change: only the reference gains a zero-sequence term; it is not implemented.
+  - `spec`, `netlist`, `run`: `InverterCircuitSpec`, an ngspice netlist of ideal elements only, an executed
+    run with dataset and summary (schema `aipe-inverter-waveform-summary/0.1`) that is valid only as a
+    periodic steady state. Load: one inductor per phase into a balanced sinusoidal source in star without
+    neutral.
+  - `crosscheck`: the switched model against the executed run (schema `aipe-inverter-spwm-crosscheck/0.1`),
+    with the closed forms next to it, the Component Stress comparison and the measured run time.
+  - `stress`: `analytical_stress`, `analytical_stress_set` (rated, half and one-fifth load) and
+    `simulated_stress`. Slots: six switch positions, three phase inductors, the DC-link capacitor.
+  - `control`: `design_dq_current_loop`, PI gains and z-plane margins of the dq current loop on the averaged
+    plant with one sample of delay. A design only; no closed-loop switching simulation.
+- Reference points: 100 kW (800 V DC link, 400 V, 50 Hz, 201 pulses = 10.05 kHz, power factor 0.9 lagging,
+  250 uH per phase), which is AIPE-Core's fixture, and 10 kW (2.5 mH).
+  - The analytical Component Stress of the 100 kW point equals AIPE-Core's
+    `examples/inverter-100kw/component-stress.json` (copy under `tests/data/core-0.2.0/`): structure, labels
+    and counts without difference, numbers within 1.1e-8. Nothing in Core's fixture was found wrong.
+  - Against ngspice 42: switch and DC-link capacitor RMS currents within 0.05 %, phase RMS current within
+    0.01 %, power within 0.14 %, displacement angle within 0.66 % (100 kW) and 0.10 % (10 kW); Component
+    Stress of both models within 0.19 % (100 kW) and 0.32 % (10 kW) over 95 quantities, event counts and
+    labels equal. The tables are in [docs/validation.md](docs/validation.md).
+- Commands `inverter-spwm analyse|stress|stress-set`, `inverter-sim default-spec|netlist|run|stress|crosscheck`
+  (`--point 100kw|10kw` or `--spec`), `inverter-control design`; JSON helpers
+  `json_io.inverter_operating_point_from_dict` and `analyse_inverter_spwm`; examples
+  `examples/inverter-100kw-spwm.json` and `inverter-10kw-spwm.json`.
+- Shared modules (see "Layout" below): `aipe_electrical.netlists`, `aipe_electrical.ngspice.experiment`,
+  `aipe_electrical.stress_reduction`, `aipe_electrical.crosschecks`, and `aipe_electrical.stress.stress_set`.
+- `compare_stress` and `stress_scalars` report, per kind of switching event, the mean magnitude of the
+  current at the hard events (`hard_current_abs_mean`). Over a sine the signed mean of the event currents is
+  near zero; this is the number a switching-loss model reads.
+- CI runs the inverter cross-check at both points on every push, prints the tables and the run time to the
+  job summary and validates the documents with `aipe-core validate`.
+
+### Layout: what a second topology needed
+
+The claim of 0.3.0 and 0.4.0, "a second topology is one more sub-package; nothing generic has to change",
+did not hold. Five things the inverter needed sat inside the DAB unit. They were moved to shared modules and
+the DAB unit now uses them:
+
+| was inside `topologies/dab/` | now | used by |
+| --- | --- | --- |
+| switch position, model cards, solver options of the netlist | `aipe_electrical.netlists` | both netlist generators |
+| run ngspice and store netlist, log, dataset, summary, `run.json` | `aipe_electrical.ngspice.experiment.execute` | `run_dab`, `run_inverter` |
+| solver samples to conduction intervals, events, waveforms, flux linkage | `aipe_electrical.stress_reduction` | both `simulated_stress` |
+| building a stress set from design points | `aipe_electrical.stress.stress_set` | both `analytical_stress_set` |
+| cross-check rows, table, Component Stress comparison | `aipe_electrical.crosschecks` | both `crosscheck` modules |
+
+The DAB's outputs did not change: the generated netlists are byte-identical (the netlist hash test passes
+unchanged), and the simulated Component Stress of a stored Level 1 and Level 2 run is identical to that of
+0.4.0 except for the version string. The inverter unit imports nothing from the DAB unit.
+
+What is still per topology and will be written again for a third one: the steady-state check and the summary
+of a run (different quantities), the choice of slots, and one block of commands in `interfaces/sim_cli.py`
+and `interfaces/cli.py`. The control parts differ in depth: the DAB has a modulator, a plant and a
+closed-loop host simulation, the inverter a loop design only.
+
+### Changed
+
+- `component_stress.rows` in the DAB's `crosscheck.json` and `stress-comparison.md` have 99 rows instead of
+  83: the hard-switched current rows were added. No existing row changed.
+- `tests/test_dab_stress.py` shares its document comparison with the inverter test (`tests/_compare.py`).
+- `aipe.yaml`: capabilities `three-phase-inverter-spwm-analysis` and
+  `three-phase-inverter-circuit-generation` added; `compatibility` stays at `0.1.x`.
+
+### Limits that remain
+
+The inverter model has ideal switches, no dead time, a stiff DC link and the linear range of sine-triangle
+PWM. Its circuit runs in open loop and is nearly lossless on purpose: with a phase reactance of 0.08 Ohm,
+3 mOhm of series resistance moves the 100 kW power by 1.9 %. No space-vector PWM, no LCL filter, no
+closed-loop switching simulation, no comparison with another simulator or a measurement. The DAB limits of
+0.4.0 are unchanged.
+
 ## 0.4.0 — 2026-12-02
 
 This repository now produces Component Stress, the hand-over to component-level models defined by

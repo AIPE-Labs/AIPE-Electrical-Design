@@ -90,7 +90,7 @@ def test_level1_agrees_with_the_analytical_document_on_what_a_consumer_reads(lev
     assert not comparison["mismatches"], comparison["mismatches"]  # same events, same soft/hard labels
     assert not outside, outside
     assert comparison["max_abs_relative_difference"] < 0.005
-    assert len(comparison["rows"]) == 83
+    assert len(comparison["rows"]) == 99
     rows = {(r["slot"], r["quantity"]): r for r in comparison["rows"]}
     assert abs(rows["switch.s1", "current_rms"]["relative_difference"]) < 1e-3
     assert abs(rows["capacitor.port2", "current_rms"]["relative_difference"]) < 5e-3
@@ -185,7 +185,7 @@ def test_crosscheck_includes_the_component_stress_comparison(ngspice, tmp_path):
     report = crosscheck_operating_point(out_dir=tmp_path, ngspice=ngspice)
     stress = report["component_stress"]
     assert stress["available"] and stress["all_within_tolerance"] and report["all_within_tolerance"]
-    assert stress["rows_compared"] == 83 and stress["max_abs_relative_difference"] < 0.005
+    assert stress["rows_compared"] == 99 and stress["max_abs_relative_difference"] < 0.005
     for name in ("stress-analytical.json", "stress-simulated.json"):
         assert aipe_core.validate(aipe_core.load(tmp_path / name)) == []
     assert "| switch.s1 | current_rms | A |" in (tmp_path / "stress-comparison.md").read_text(encoding="utf-8")

@@ -14,8 +14,8 @@ reading the source. There are two groups of commands:
   are described under [Component Stress](#component-stress).
 
 ```bash
-pip install "git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.4.0"            # analytical only
-pip install "aipe-electrical[sim,plot,core] @ git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.4.0"
+pip install "git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.5.0"            # analytical only
+pip install "aipe-electrical[sim,plot,core] @ git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.5.0"
 aipe-electrical --version
 ```
 
@@ -176,9 +176,43 @@ From Python: `aipe_electrical.topologies.dab.stress.analytical_stress(op)`,
 `aipe_electrical.stress.write_stress(obj, path)` validates and writes,
 `compare_stress(a, b)` compares two documents on the quantities a consumer reads.
 
+## Three-phase two-level inverter (since v0.5.0)
+
+Model, conventions and limits: [docs/three-phase-inverter.md](docs/three-phase-inverter.md). Input keys
+(flags in brackets), all SI: `v_dc_V` (`--v-dc`), `v_ll_rms_V` (`--v-ll-rms`), `f_out_Hz` (`--f-out`),
+`pulses` (`--pulses`, integer switching periods per fundamental period), `power_W` (`--power`, delivered to
+the three-phase source; negative: rectifier operation), `l_phase_H` (`--l-phase`) and exactly one of
+`power_factor` (`--power-factor`, lagging; JSON key `leading: true` for leading) or
+`displacement_angle_deg` (`--displacement-angle-deg`, positive: the current lags the source voltage).
+Example input: `examples/inverter-100kw-spwm.json`. Flags override the keys of `--input`.
+
+| Command | Needs | Output | Exit status |
+| --- | --- | --- | --- |
+| `inverter-spwm analyse` | nothing | JSON report: `inputs`, `fundamental` (modulation index, phase current, bridge voltage angle), `switched_model` (phase current RMS, peak, ripple and THD; `high_side_switch` and `low_side_switch` with `current_avg`, `current_rms` and their `forward_*` and `reverse_*` parts; `dc_link_capacitor_current_rms`; `six_positions_one_symmetry_class`), `closed_forms`, `assumptions` | 0; 1 with `error: ...` when the input is rejected or the modulation index exceeds 1 |
+| `inverter-spwm stress` | `core` | one AIPE-Core `component-stress` document from the switched model | 0 / 1 |
+| `inverter-spwm stress-set` | `core` | a `component-stress-set`: `member.rated`, `member.half-load`, `member.fifth-load` | 0 / 1 |
+| `inverter-sim default-spec [--point 100kw\|10kw]` | `sim` | the `InverterCircuitSpec` of a reference point (YAML) | 0 |
+| `inverter-sim netlist [--spec F \| --point P] [--out F]` | `sim` | the ngspice netlist | 0 |
+| `inverter-sim run --out DIR [--spec F \| --point P]` | `sim`, ngspice | JSON brief: `run_dir`, `succeeded`, `valid`, `status`, `messages`, `spec_sha256`, `solver_s`, `p_dc_W`, `p_ac_W`, `i_phase_rms_A` | 0 valid periodic steady state, 1 solver failed, 2 completed but not valid |
+| `inverter-sim stress --run DIR [--out F]` | `sim`, `core` | one document reduced from a valid run | 0 / 1 |
+| `inverter-sim crosscheck --out DIR [--spec F \| --point P]` | `sim`, ngspice (`core` for the Component Stress part) | Markdown table, then JSON `valid`, `status`, `all_within_tolerance`, `max_abs_relative_difference`, `component_stress`, `timing`, `report` | 0 valid and everything inside its tolerance, 1 solver failed, 2 otherwise |
+| `inverter-control design [--spec F \| --point P] [--r-phase R] [--crossover-hz F]` | `sim` | JSON: `kp_V_per_A`, `ki_V_per_As`, `margins`, `step_response`, `assumptions` | 0 stable, 2 otherwise |
+
+The run directory has the same files as a DAB run; `summary.json` has schema
+`aipe-inverter-waveform-summary/0.1` (`dc_link`, `ac_side`, `phases`, `switches`, `steady_state`, `valid`,
+`status`). `crosscheck.json` has schema `aipe-inverter-spwm-crosscheck/0.1` with the same row fields as the
+DAB cross-check plus `closed_form` on the rows that have one, `timing` (seconds) and `sensitivity_note`.
+Component Stress slots: `switch.a-high` ... `switch.c-low`, `magnetic.phase-inductor-a` ... `-c`,
+`capacitor.dc-link`. A whole cross-check takes about 5 s.
+
+From Python: `aipe_electrical.topologies.three_phase_inverter.spwm` (`SpwmOperatingPoint`, `solve`,
+`analyse`), `.stress`, `.run.run_inverter`, `.crosscheck.crosscheck_operating_point`,
+`.control.design_dq_current_loop`.
+
 ## Not provided
 
-- Modulation schemes other than single phase shift; topologies other than the dual active bridge.
+- DAB modulation schemes other than single phase shift; inverter modulation other than sine-triangle PWM
+  (no space-vector PWM, no dead time, no LCL filter, no closed-loop switching simulation); other topologies.
 - In the analytical model: losses, dead time, charge-based ZVS; the magnetising current only when
   `l_magnetising_H` is given. The Level 2
   simulation has dead time, output capacitance and losses, with behavioural (not manufacturer)

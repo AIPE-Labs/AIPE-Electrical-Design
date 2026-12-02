@@ -14,44 +14,23 @@ Run directory contents::
 
 from __future__ import annotations
 
-import datetime as dt
 import json
-from dataclasses import asdict, dataclass, field
 from pathlib import Path
 
 import numpy as np
 
 from aipe_electrical import __version__ as PACKAGE_VERSION
+from aipe_electrical.ngspice import experiment
 from aipe_electrical.ngspice.locate import NgspiceInfo
-from aipe_electrical.ngspice.runner import run_netlist, sha256_file
 from aipe_electrical.topologies.dab.gating import SWITCHES, SpsTiming
 from aipe_electrical.topologies.dab.netlist import _SWITCH_NODES, build_dab_netlist, netlist_metadata
 from aipe_electrical.topologies.dab.spec import DabCircuitSpec
 from aipe_electrical.topologies.dab.waveform_analysis import analyse_dab_dataset
 from aipe_electrical.waveforms.dataset import WaveformDataset
 
-
-@dataclass
-class DabRunResult:
-    run_dir: str
-    spec_sha256: str
-    succeeded: bool
-    valid: bool
-    status: str
-    run: dict
-    netlist_path: str
-    dataset_path: str | None = None
-    dataset_sha256: str | None = None
-    summary_path: str | None = None
-    summary: dict = field(default_factory=dict)
-    messages: list[str] = field(default_factory=list)
-
-    def to_dict(self) -> dict:
-        return asdict(self)
-
-
-def _now() -> str:
-    return dt.datetime.now(dt.timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+# The run record is the same for every topology; the name is kept for the DAB's existing callers.
+DabRunResult = experiment.RunResult
+_now = experiment.now
 
 
 def build_dataset(plot, spec: DabCircuitSpec, run_record: dict, metadata: dict) -> WaveformDataset:
@@ -154,74 +133,27 @@ def run_dab(
     problems = spec.validate()
     if problems:
         raise ValueError("invalid DAB specification: " + "; ".join(problems))
-    out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-    netlist = build_dab_netlist(spec)
-    metadata = netlist_metadata(spec)
-    (out_dir / "spec.json").write_text(json.dumps(spec.to_dict(), indent=2, sort_keys=True), encoding="utf-8")
-    (out_dir / "metadata.json").write_text(
-        json.dumps(metadata, indent=2, sort_keys=True, default=str), encoding="utf-8"
-    )
-    started = _now()
-    run, plot = run_netlist(netlist, out_dir, name="circuit", ngspice=ngspice, timeout_s=spec.sim.timeout_s)
-    run_record = {
-        **run.to_dict(),
-        "started_at": started,
-        "finished_at": _now(),
-        "producer": {"id": "aipe.electrical-design.dab", "version": PACKAGE_VERSION},
-    }
-    result = DabRunResult(
-        run_dir=str(out_dir),
-        spec_sha256=spec.sha256(),
-        succeeded=run.succeeded,
-        valid=False,
-        status="solver_failed" if not run.succeeded else "solver_completed",
-        run=run_record,
-        netlist_path=run.netlist_path,
-    )
-    if not run.succeeded or plot is None:
-        result.messages.append("ngspice did not complete the transient analysis; see circuit.log")
-        result.messages.extend(run.errors[:10])
-        (out_dir / "run.json").write_text(
-            json.dumps(result.to_dict(), indent=2, sort_keys=True, default=str), encoding="utf-8"
-        )
-        return result
-    ds = build_dataset(plot, spec, run_record, metadata)
-    dataset_path = out_dir / "waveforms.h5"
-    ds.save_hdf5(dataset_path)
-    result.dataset_path = str(dataset_path)
-    result.dataset_sha256 = ds.sha256()
-    run_record["raw_sha256"] = sha256_file(run.raw_path)
-    run_record["dataset_sha256"] = result.dataset_sha256
-    run_record["dataset_file_sha256"] = sha256_file(dataset_path)
-    if analyse:
+
+    def summarise(ds: WaveformDataset) -> dict:
         timing = SpsTiming(
             spec.f_sw, spec.phi_rad, spec.dead_time, spec.switch.gate_voltage, spec.switch.gate_rise_fall
         )
-        summary = analyse_dab_dataset(
+        return analyse_dab_dataset(
             ds, spec, timing, rel_tol=rel_tol, window_cycles=window_cycles, periodicity_tol=periodicity_tol
         )
-        summary["run"] = {
-            "run_dir": str(out_dir),
-            "netlist_sha256": run.netlist_sha256,
-            "solver": run_record["ngspice_version"],
-            "dataset": str(dataset_path),
-            "dataset_sha256": result.dataset_sha256,
-            "warnings": run.warnings[:20],
-            "n_warnings": len(run.warnings),
-        }
-        summary_path = out_dir / "summary.json"
-        summary_path.write_text(json.dumps(summary, indent=2, sort_keys=True, default=str), encoding="utf-8")
-        result.summary = summary
-        result.summary_path = str(summary_path)
-        result.valid = bool(summary.get("valid", False))
-        result.status = summary.get("status", result.status)
-        if not result.valid:
-            result.messages.append(summary["steady_state"]["reason"])
-    (out_dir / "run.json").write_text(
-        json.dumps(result.to_dict(), indent=2, sort_keys=True, default=str), encoding="utf-8"
+
+    return experiment.execute(
+        spec_dict=spec.to_dict(),
+        spec_sha256=spec.sha256(),
+        netlist=build_dab_netlist(spec),
+        metadata=netlist_metadata(spec),
+        out_dir=out_dir,
+        producer_id="aipe.electrical-design.dab",
+        build_dataset=lambda plot, run_record, metadata: build_dataset(plot, spec, run_record, metadata),
+        summarise=summarise if analyse else None,
+        ngspice=ngspice,
+        timeout_s=spec.sim.timeout_s,
     )
-    return result
 
 
 def reanalyse(run_dir: str | Path, **kwargs) -> dict:

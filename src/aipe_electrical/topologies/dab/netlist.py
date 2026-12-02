@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import math
 
+from aipe_electrical import netlists
 from aipe_electrical.topologies.dab.gating import HIGH_SIDE, LEG_OF, SWITCHES, SpsTiming
 from aipe_electrical.topologies.dab.spec import DabCircuitSpec
 
@@ -264,22 +265,24 @@ def build_dab_netlist(spec: DabCircuitSpec) -> str:
     add(f"Rss x3 c {_fmt(max(spec.r_series_s, 1e-6))}")
     add("")
     # ---- models and analysis -----------------------------------------------
-    vh = sw.gate_voltage / 10  # transition band Vt +/- Vh (3 V of a 15 V edge) for the sw model
     add("* ---- Device models")
-    add(f".model swmod SW(Ron={_fmt(sw.r_on)} Roff={_fmt(sw.r_off)} Vt={_fmt(vt)} Vh={_fmt(vh)})")
-    add(f".model dmod D(Is={_fmt(sw.d_is)} N={_fmt(sw.d_n)} Rs={_fmt(sw.d_rs)} Cjo={_fmt(sw.d_cjo)} Vj=0.7 M=0.5 Tt=0)")
+    for line in netlists.device_models(sw.r_on, sw.r_off, sw.gate_voltage, sw.d_is, sw.d_n, sw.d_rs, sw.d_cjo):
+        add(line)
     add("")
     add("* ---- Solver settings")
-    add(
-        f".options reltol={_fmt(spec.sim.reltol)} abstol={_fmt(spec.sim.abstol)} vntol={_fmt(spec.sim.vntol)} "
-        f"chgtol={_fmt(spec.sim.chgtol)} method={spec.sim.method} maxord={spec.sim.maxord}"
-    )
-    add(".options itl4=200 noinit")
-    # The DC operating point of a switching converter with static gate states shorts the
-    # inductors and transformer through milliohm paths and is physically meaningless, so the
-    # transient always starts from stated initial conditions (zero unless IC= is given).
-    add(f".tran {_fmt(spec.t_max)} {_fmt(spec.t_stop)} {_fmt(spec.t_output_start)} {_fmt(spec.t_max)} uic")
-    add(".save " + " ".join(SAVED_VECTORS))
+    for line in netlists.solver_lines(
+        reltol=spec.sim.reltol,
+        abstol=spec.sim.abstol,
+        vntol=spec.sim.vntol,
+        chgtol=spec.sim.chgtol,
+        method=spec.sim.method,
+        maxord=spec.sim.maxord,
+        t_max=spec.t_max,
+        t_stop=spec.t_stop,
+        t_output_start=spec.t_output_start,
+        saved_vectors=SAVED_VECTORS,
+    ):
+        add(line)
     add(".end")
     return "\n".join(lines) + "\n"
 

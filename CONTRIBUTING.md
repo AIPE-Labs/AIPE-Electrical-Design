@@ -27,7 +27,12 @@ ngspice and are skipped locally when it is absent; CI fails if any test is skipp
 | - control | `modulator.py`, `plant.py`, `control_baseline.py`; `tests/test_control_*.py` |
 | - analytical against simulated | `crosscheck.py`; `tests/test_dab_crosscheck.py`, `tests/test_control_ngspice.py` |
 | - Component Stress (AIPE-Core 0.2) | `stress.py`; `tests/test_dab_stress.py`, `tests/test_dab_stress_ngspice.py`, `tests/data/core-0.2.0/` |
-| Component Stress helpers shared by topologies | `src/aipe_electrical/stress.py`, `tests/test_stress_generic.py` |
+| Three-phase inverter topology unit | `src/aipe_electrical/topologies/three_phase_inverter/` |
+| - switched analytical model, closed forms | `spwm.py`; `tests/test_inverter_spwm.py` |
+| - switching circuit, control baseline | `spec.py`, `netlist.py`, `run.py`, `control.py`; `tests/test_inverter_circuit.py` |
+| - cross-check, Component Stress | `crosscheck.py`, `stress.py`; `tests/test_inverter_stress.py`, `tests/test_inverter_ngspice.py` |
+| Component Stress helpers shared by topologies | `src/aipe_electrical/stress.py`, `src/aipe_electrical/stress_reduction.py`; `tests/test_stress_generic.py`, `tests/test_stress_reduction.py` |
+| Netlist fragments, experiment runner, cross-check rows shared by topologies | `src/aipe_electrical/netlists.py`, `src/aipe_electrical/ngspice/experiment.py`, `src/aipe_electrical/crosschecks.py`; `tests/test_shared_parts.py` |
 | ngspice location, runner, raw files | `src/aipe_electrical/ngspice/`, `tests/test_rawfile.py` |
 | Waveform metrics, dataset, steady state | `src/aipe_electrical/waveforms/`, `tests/test_piecewise.py`, `tests/test_metrics.py`, `tests/test_dataset.py`, `tests/test_steady_state.py` |
 | Generic controllers | `src/aipe_electrical/control/`, `tests/test_control_controllers.py` |
@@ -41,9 +46,25 @@ A topology is one sub-package of `src/aipe_electrical/topologies/` (see its `__i
 the analytical model of each modulation scheme (standard library only), the circuit specification and netlist
 generator, the control plant, a `crosscheck` with a solver-marked test that compares analytical and
 simulated values at stated tolerances and prints the differences, and a `stress` module that produces
-AIPE-Core Component Stress from both (built from Core's typed objects, with `aipe_electrical.stress`). Reuse `aipe_electrical.ngspice`,
-`aipe_electrical.waveforms` and `aipe_electrical.control`; put nothing topology-specific into them. Netlists
-use ideal or self-written elements only: no vendor model files, no third-party text in this repository.
+AIPE-Core Component Stress from both (built from Core's typed objects, with `aipe_electrical.stress`).
+
+What a unit takes from the shared parts, so that it does not write them again:
+
+| Need | Use |
+| --- | --- |
+| switch position, model cards, solver options, PWL sources in a netlist | `aipe_electrical.netlists` |
+| run ngspice, store netlist, log, dataset, summary and `run.json` | `aipe_electrical.ngspice.experiment.execute` |
+| metrics, steady-state detection, HDF5 dataset | `aipe_electrical.waveforms` |
+| analytical pieces to Component Stress, stress sets, writing, comparing | `aipe_electrical.stress` |
+| solver samples to Component Stress (window, switch position, flux linkage) | `aipe_electrical.stress_reduction` |
+| cross-check rows, table, Component Stress comparison | `aipe_electrical.crosschecks` |
+| PI, 2P2Z, z-domain transfer functions and margins | `aipe_electrical.control` |
+
+Put nothing topology-specific into them, and do not import one topology unit from another: if two units
+need the same thing, it moves to a shared module with a test of its own. The unit's commands go into
+`aipe_electrical.interfaces` (`cli.py` for what needs only the standard library, `sim_cli.py` for the rest),
+its test modules into the lists of `tests/conftest.py` by the extras they need. Netlists use ideal or
+self-written elements only: no vendor model files, no third-party text in this repository.
 
 ## Rules for changes
 

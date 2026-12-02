@@ -17,6 +17,7 @@ from aipe_electrical import stress as generic
 from aipe_electrical.interfaces.cli import main
 from aipe_electrical.topologies.dab import sps
 from aipe_electrical.topologies.dab import stress as dab_stress
+from tests._compare import differences
 
 REPO = Path(__file__).resolve().parents[1]
 FIXTURES = Path(__file__).parent / "data" / "core-0.2.0"
@@ -38,30 +39,6 @@ def rated():
 # ---------------------------------------------------------------- against AIPE-Core's own fixture
 
 
-def _differences(a, b, path="$", ignore=("description", "id", "provenance", "operating_point")):
-    """Structural and numerical (nine significant digits) differences between two document dictionaries."""
-    found = []
-    if isinstance(a, dict) and isinstance(b, dict):
-        for key in sorted(set(a) | set(b)):
-            if key in ignore:
-                continue
-            if key not in a or key not in b:
-                found.append(f"{path}.{key}: only in one document")
-            else:
-                found += _differences(a[key], b[key], f"{path}.{key}", ignore)
-    elif isinstance(a, list) and isinstance(b, list):
-        if len(a) != len(b):
-            return [f"{path}: lengths {len(a)} and {len(b)}"]
-        for index, (x, y) in enumerate(zip(a, b, strict=True)):
-            found += _differences(x, y, f"{path}[{index}]", ignore)
-    elif isinstance(a, (int, float)) and isinstance(b, (int, float)) and not isinstance(a, bool):
-        if abs(a - b) > 1e-8 * max(abs(a), abs(b)) and abs(a - b) > 1e-13:
-            found.append(f"{path}: {a!r} and {b!r}")
-    elif a != b:
-        found.append(f"{path}: {a!r} and {b!r}")
-    return found
-
-
 @pytest.mark.parametrize(
     ("name", "power", "sha256"),
     [
@@ -79,7 +56,7 @@ def test_equals_the_fixture_that_core_generates_independently(name, power, sha25
     assert hashlib.sha256(path.read_bytes()).hexdigest() == sha256, "the vendored Core fixture was modified"
     fixture = aipe_core.load_component_stress(path)
     ours = dab_stress.analytical_stress(point(power))
-    assert _differences(fixture.to_dict(), ours.to_dict()) == []
+    assert differences(fixture.to_dict(), ours.to_dict()) == []
     assert ours.operating_point.output_power == pytest.approx(fixture.operating_point.output_power, rel=1e-9)
     assert (ours.operating_point.input_voltage, ours.operating_point.output_voltage) == (800.0, 400.0)
     comparison = generic.compare_stress(fixture, ours)

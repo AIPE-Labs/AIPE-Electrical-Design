@@ -1,0 +1,9 @@
+{
+  "v_dc_V": 800.0,
+  "v_ll_rms_V": 400.0,
+  "f_out_Hz": 50.0,
+  "pulses": 201,
+  "power_W": 10000.0,
+  "power_factor": 0.9,
+  "l_phase_H": 0.0025
+}

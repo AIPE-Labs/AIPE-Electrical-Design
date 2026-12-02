@@ -260,6 +260,9 @@ def _event_groups(switch, switching_periods: int) -> dict[str, dict[str, Any]]:
             "per_switching_period": len(events) / switching_periods,
             "current_mean": sum(e.current for e in events) / len(events),
             "voltage_mean": sum(e.voltage for e in events) / len(events),
+            # What a switching-loss model that is linear in current sums up: the hard-switched current,
+            # averaged over all events of the kind (a soft event counts as zero).
+            "hard_current_abs_mean": sum(abs(e.current) for e in events if e.commutation == "hard") / len(events),
             "commutation": sorted({e.commutation for e in events}),
         }
     return groups
@@ -269,8 +272,8 @@ def stress_scalars(stress) -> dict[str, Any]:
     """The quantities a component-level consumer takes from a document, per slot.
 
     Switch positions (each with its class stress shifted to the slot): RMS, average and peak
-    currents, blocking voltage, and per kind of event its rate, mean current, mean voltage and
-    commutation. Magnetics: RMS current per winding, flux-linkage swing, DC bias. Capacitors:
+    currents, blocking voltage, and per kind of event its rate, mean current, mean voltage, the mean
+    hard-switched current (what a loss model linear in current sums up) and the commutation labels. Magnetics: RMS current per winding, flux-linkage swing, DC bias. Capacitors:
     RMS current and DC voltage. Everything is computed by Core's own methods.
     """
     switches = {}
@@ -368,6 +371,15 @@ def compare_stress(reference, other, tolerances: dict[str, float] | None = None)
                 mismatches.append(f"{slot}: {kind} commutation differs: {ex['commutation']} / {ey['commutation']}")
             row(slot, f"{kind} current", "A", "event_current", ex["current_mean"], ey["current_mean"], max(rms, 1e-12))
             row(slot, f"{kind} voltage", "V", "event_voltage", ex["voltage_mean"], ey["voltage_mean"])
+            row(
+                slot,
+                f"{kind} hard-switched current",
+                "A",
+                "event_current",
+                ex["hard_current_abs_mean"],
+                ey["hard_current_abs_mean"],
+                max(rms, 1e-12),
+            )
     for slot in sorted(set(a["magnetics"]) & set(b["magnetics"])):
         x, y = a["magnetics"][slot], b["magnetics"][slot]
         if set(x["winding_current_rms"]) != set(y["winding_current_rms"]):
