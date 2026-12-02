@@ -7,14 +7,14 @@
 ```bash
 python -m venv .venv
 # Windows: .venv\Scripts\activate      macOS/Linux: source .venv/bin/activate
-pip install -e ".[dev,sim,plot]"
+pip install -e ".[dev,sim,plot,core]"
 sudo apt-get install ngspice          # or set AIPE_NGSPICE / AIPE_TOOLS_DIR to an existing installation
 python -m pytest
 python -m ruff check src tests
 ```
 
 Python 3.10 or newer. The analytical models have no runtime dependencies; `pip install -e ".[dev]"` is enough
-to work on them (the simulation and control tests are then not collected). Tests marked `solver` execute
+to work on them (the simulation, control and Component Stress tests are then not collected). Tests marked `solver` execute
 ngspice and are skipped locally when it is absent; CI fails if any test is skipped.
 
 ## Layout
@@ -26,6 +26,8 @@ ngspice and are skipped locally when it is absent; CI fails if any test is skipp
 | - switching circuit for ngspice | `spec.py`, `gating.py`, `netlist.py`, `run.py`, `waveform_analysis.py`; `tests/test_dab_spec_netlist.py`, `tests/test_gating.py`, `tests/test_dab_ngspice.py`, `tests/test_dab_level2_ngspice.py` |
 | - control | `modulator.py`, `plant.py`, `control_baseline.py`; `tests/test_control_*.py` |
 | - analytical against simulated | `crosscheck.py`; `tests/test_dab_crosscheck.py`, `tests/test_control_ngspice.py` |
+| - Component Stress (AIPE-Core 0.2) | `stress.py`; `tests/test_dab_stress.py`, `tests/test_dab_stress_ngspice.py`, `tests/data/core-0.2.0/` |
+| Component Stress helpers shared by topologies | `src/aipe_electrical/stress.py`, `tests/test_stress_generic.py` |
 | ngspice location, runner, raw files | `src/aipe_electrical/ngspice/`, `tests/test_rawfile.py` |
 | Waveform metrics, dataset, steady state | `src/aipe_electrical/waveforms/`, `tests/test_piecewise.py`, `tests/test_metrics.py`, `tests/test_dataset.py`, `tests/test_steady_state.py` |
 | Generic controllers | `src/aipe_electrical/control/`, `tests/test_control_controllers.py` |
@@ -37,8 +39,9 @@ ngspice and are skipped locally when it is absent; CI fails if any test is skipp
 
 A topology is one sub-package of `src/aipe_electrical/topologies/` (see its `__init__.py` for the parts):
 the analytical model of each modulation scheme (standard library only), the circuit specification and netlist
-generator, the control plant, and a `crosscheck` with a solver-marked test that compares analytical and
-simulated values at stated tolerances and prints the differences. Reuse `aipe_electrical.ngspice`,
+generator, the control plant, a `crosscheck` with a solver-marked test that compares analytical and
+simulated values at stated tolerances and prints the differences, and a `stress` module that produces
+AIPE-Core Component Stress from both (built from Core's typed objects, with `aipe_electrical.stress`). Reuse `aipe_electrical.ngspice`,
 `aipe_electrical.waveforms` and `aipe_electrical.control`; put nothing topology-specific into them. Netlists
 use ideal or self-written elements only: no vendor model files, no third-party text in this repository.
 

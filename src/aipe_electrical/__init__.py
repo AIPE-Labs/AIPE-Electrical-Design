@@ -14,6 +14,8 @@ Sub-packages
 - :mod:`aipe_electrical.waveforms` -- exact metrics of piecewise-linear waveforms
   (``piecewise``, standard library) and, for sampled solver output, the dataset
   (HDF5 + JSON), metrics and steady-state detection.
+- :mod:`aipe_electrical.stress` -- Component Stress (AIPE-Core 0.2 contract) helpers shared by the
+  topologies; needs the ``core`` extra (aipe-core).
 - :mod:`aipe_electrical.control` -- topology-independent discrete controllers (PI, 2P2Z)
   and z-domain loop analysis.
 - :mod:`aipe_electrical.analysis` -- continuous-conduction DC-DC sizing formulas and a
@@ -32,6 +34,6 @@ from executed solver runs, and a run that failed or did not reach periodic stead
 is reported as such. None is a measured value.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 
 __all__ = ["__version__"]

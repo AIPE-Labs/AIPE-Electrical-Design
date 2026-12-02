@@ -9,9 +9,13 @@
     aipe-electrical dab-control design                design the SPS voltage/current loops (coefficients, margins)
     aipe-electrical dab-control simulate --out D      closed-loop host simulation (JSON, HDF5 traces, figures)
     aipe-electrical dab-control verify --out D        power law of the control plant against ngspice Level 1 runs
+    aipe-electrical dab-sps stress --input F          Component Stress (AIPE-Core 0.2) from the analytical model
+    aipe-electrical dab-sps stress-set --input F      the same at the design's operating points
+    aipe-electrical dab-sim stress --run D            Component Stress reduced from an executed run
 
 These commands need the ``sim`` extra (numpy, h5py, PyYAML) and, where a solver is executed, an
-ngspice installation. They keep the output and the exit codes they had as ``aipe-sim``: each
+ngspice installation; the ``stress`` commands need the ``core`` extra (aipe-core), and ``dab-sps
+stress`` nothing else. They keep the output and the exit codes they had as ``aipe-sim``: each
 prints its own text (JSON, YAML or a netlist) and returns ``0`` for a valid result, ``1`` when the
 solver is missing or failed, ``2`` when the solver completed but the result is not valid. Nothing
 is imported from the optional dependencies until one of these commands runs, so the analytical
@@ -215,6 +219,11 @@ def cmd_crosscheck(args: argparse.Namespace) -> int:
                 "status": report["simulation"]["status"],
                 "all_within_tolerance": report["all_within_tolerance"],
                 "max_abs_relative_difference": report["max_abs_relative_difference"],
+                "component_stress": {
+                    key: value
+                    for key, value in report["component_stress"].items()
+                    if key in ("available", "all_within_tolerance", "max_abs_relative_difference", "reason")
+                },
                 "report": report["report_path"],
             },
             indent=2,
@@ -224,6 +233,73 @@ def cmd_crosscheck(args: argparse.Namespace) -> int:
     if not report["simulation"]["succeeded"]:
         return 1
     return 0 if report["all_within_tolerance"] else 2
+
+
+def _emit(document, output: str | None) -> None:
+    """Write a Core document (typed object) with Core's own serialiser, to a file or to stdout."""
+    from aipe_electrical import stress as generic
+
+    if output:
+        generic.write_stress(document, output)
+    else:
+        core = generic.require_core()
+        diagnostics = core.validate(document.to_dict())
+        if diagnostics:
+            raise ValueError("Component Stress does not conform to AIPE-Core: " + "; ".join(diagnostics[:10]))
+        sys.stdout.write(core.dumps(document))
+
+
+def _sps_operating_point(args: argparse.Namespace):
+    from aipe_electrical.interfaces import json_io
+
+    payload: dict = {}
+    if args.input is not None:
+        payload.update(_load_mapping(str(args.input)))
+    phase_keys = ("phi_deg", "phi_rad", "power_W")
+    if any(getattr(args, key, None) is not None for key in phase_keys):
+        for key in phase_keys:
+            payload.pop(key, None)
+    for key in ("v1_V", "v2_V", "turns_ratio_np_ns", "f_sw_Hz", "l_series_total_H", "l_magnetising_H", *phase_keys):
+        if getattr(args, key, None) is not None:
+            payload[key] = getattr(args, key)
+    return json_io.sps_operating_point_from_dict(payload)[0]
+
+
+def cmd_sps_stress(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.dab import stress
+
+    _emit(stress.analytical_stress(_sps_operating_point(args)), args.output)
+    return 0
+
+
+def cmd_sps_stress_set(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.dab import stress
+
+    # With --output the members are separate files next to the set; on stdout they are embedded.
+    _emit(stress.analytical_stress_set(_sps_operating_point(args), as_files=bool(args.output)), args.output)
+    return 0
+
+
+def cmd_sim_stress(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.dab import stress
+
+    _emit(stress.simulated_stress(args.run, cycles=args.cycles), args.out)
+    return 0
+
+
+def add_sps_stress_commands(sps_commands: argparse._SubParsersAction, add_inputs) -> None:
+    """Register ``dab-sps stress`` and ``dab-sps stress-set``; ``add_inputs(parser)`` adds the operating-point flags."""
+    p = sps_commands.add_parser(
+        "stress", help="Component Stress (AIPE-Core 0.2) of one operating point from the analytical model"
+    )
+    add_inputs(p)
+    p.set_defaults(sim_func=cmd_sps_stress)
+    p = sps_commands.add_parser(
+        "stress-set",
+        help="Component Stress Set of the design points derived from the rated point (rated, partial loads, reverse)",
+    )
+    add_inputs(p)
+    p.set_defaults(sim_func=cmd_sps_stress_set)
 
 
 def add_commands(commands: argparse._SubParsersAction) -> None:
@@ -260,6 +336,13 @@ def add_commands(commands: argparse._SubParsersAction) -> None:
     p = dab_sub.add_parser("analyse", help="recompute the summary of a stored run")
     p.add_argument("--run", required=True)
     p.set_defaults(sim_func=cmd_analyse)
+    p = dab_sub.add_parser("stress", help="Component Stress (AIPE-Core 0.2) reduced from a stored, valid run")
+    p.add_argument("--run", required=True, help="run directory written by dab-sim run")
+    p.add_argument("--out", help="write the document to this file instead of stdout")
+    p.add_argument(
+        "--cycles", type=int, default=1, help="switching periods taken from the end of the steady-state window"
+    )
+    p.set_defaults(sim_func=cmd_sim_stress)
     p = dab_sub.add_parser(
         "crosscheck", help="compare the analytical SPS model with an executed run, quantity by quantity"
     )
@@ -302,9 +385,9 @@ def run(args: argparse.Namespace) -> int:
     try:
         return args.sim_func(args)
     except ModuleNotFoundError as exc:
-        if exc.name not in ("numpy", "h5py", "yaml", "matplotlib"):
+        if exc.name not in ("numpy", "h5py", "yaml", "matplotlib", "aipe_core", "jsonschema"):
             raise
-        extra = "plot" if exc.name == "matplotlib" else "sim"
+        extra = {"matplotlib": "plot", "aipe_core": "core", "jsonschema": "core"}.get(exc.name, "sim")
         print(
             f'error: this command needs {exc.name}; install it with: pip install "aipe-electrical[{extra}]"',
             file=sys.stderr,

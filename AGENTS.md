@@ -9,10 +9,13 @@ reading the source. There are two groups of commands:
   generated DAB switching circuit, compare it with the analytical model, design and simulate the
   control loops. They need the `sim` extra and have their own outputs and exit codes, described
   under [Simulation and control commands](#simulation-and-control-commands).
+- **Component Stress commands** (`dab-sps stress`, `dab-sps stress-set`, `dab-sim stress`): the
+  hand-over to component-level models in AIPE-Core's 0.2 format. They need the `core` extra and
+  are described under [Component Stress](#component-stress).
 
 ```bash
-pip install "git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.3.0"            # analytical only
-pip install "aipe-electrical[sim,plot] @ git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.3.0"
+pip install "git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.4.0"            # analytical only
+pip install "aipe-electrical[sim,plot,core] @ git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.4.0"
 aipe-electrical --version
 ```
 
@@ -37,9 +40,9 @@ aipe-electrical --version
 | Command | Required keys (flag) | Optional keys | Result |
 | --- | --- | --- | --- |
 | `dab-sps analyse` | `v1_V` (`--v1`), `v2_V` (`--v2`), `turns_ratio_np_ns`, `f_sw_Hz` (`--f-sw`), `l_series_total_H` (`--l-series-total`), exactly one of `power_W` (`--power`), `phi_deg`, `phi_rad` | `l_magnetising_H` (`--l-magnetising`; default: magnetising current neglected) | Operating-point report (below) |
-| `dab-sps design` | `v1_V`, `v2_V`, `power_W`, `f_sw_Hz`, one of `phi_deg`, `phi_rad` | `turns_ratio_np_ns` (default V1/V2) | Flat report with `series_inductance_total_H` sized for the power, current stresses in `..._A` keys |
+| `dab-sps design` | `v1_V`, `v2_V`, `power_W`, `f_sw_Hz`, one of `phi_deg`, `phi_rad` | `turns_ratio_np_ns` (default V1/V2), `l_magnetising_H` | Flat report with `series_inductance_total_H` sized for the power, current stresses in `..._A` keys |
 | `dab-sps waveform` | as `analyse` | `l_magnetising_H`, `samples_per_period` (`--samples`, 400), `origin` (`rising_edge` or `centre`) | Arrays `time_s`, `v_ab_V`, `v_cd_referred_V`, `v_L_V`, `i_L_A`; with `l_magnetising_H` also `i_m_A`, `i_s_A` |
-| `dab-sps sweep` | `v1_V`, `v2_V`, `power_W`, lists `f_sw_Hz`, `turns_ratio_np_ns`, `l_series_total_H` (comma-separated on the command line) | `require_zvs_current_direction`, `pareto_objectives` (`--pareto`; `i_rms_primary`, `i_peak_primary`, `abs_phase_shift`, `power_headroom`) | `points` (feasible combinations) and, if asked, `pareto_front`. Screening only: no loss, magnetic or thermal model |
+| `dab-sps sweep` | `v1_V`, `v2_V`, `power_W`, lists `f_sw_Hz`, `turns_ratio_np_ns`, `l_series_total_H` (comma-separated on the command line) | `l_magnetising_H` (one value for all points), `require_zvs_current_direction`, `pareto_objectives` (`--pareto`; `i_rms_primary`, `i_peak_primary`, `abs_phase_shift`, `power_headroom`) | `points` (feasible combinations) and, if asked, `pareto_front`. Screening only: no loss, magnetic or thermal model |
 | `dcdc <buck\|boost\|buck-boost\|sepic\|cuk>` | `v_in_V`, `v_out_V`, `i_out_A`, `f_sw_Hz` | `ripple_current_fraction` (0.3), `ripple_voltage_fraction` (0.01), `coupling_ripple_fraction` (0.05) | `duty`, `inductors[]`, `capacitors[]` in SI |
 | `buck-losses` | `v_in_V`, `v_out_V`, `i_out_A`, `f_sw_Hz`, `r_ds_on_high_ohm`, `r_dcr_ohm`, `t_rise_s`, `t_fall_s`, one of `r_ds_on_low_ohm`, `v_f_diode_V` | `ripple_current_pp_A` (0) | Loss breakdown in W and `efficiency` (0..1) |
 
@@ -70,7 +73,9 @@ every series-inductor quantity stay as they are; `secondary_current_rms`, `secon
 `secondary_switching_current`, its primary-referred value and the secondary ZVS flag then include
 the magnetising current, and the report gains `inputs.magnetising_inductance_primary_referred`
 and `derived.magnetising_current_peak_primary`. Without the key the report is exactly that of
-v0.2.0. `dab-sps design` and `dab-sps sweep` ignore the key.
+v0.2.0. `dab-sps design` and `dab-sps sweep` take the same key (since v0.4.0): it changes their
+secondary currents and the secondary ZVS current-direction flag, and adds `l_magnetising_H` to
+the design result and to every sweep point; without it their output is unchanged.
 
 ## Worked example (the AIPE 10 kW DAB)
 
@@ -140,12 +145,45 @@ From Python the same functions are `aipe_electrical.topologies.dab.run.run_dab`,
 Simulation time conventions differ from the analytical default: the simulated time origin is the
 centre of the primary positive half-cycle (`origin="centre"` in the analytical functions).
 
+## Component Stress
+
+Need `pip install "aipe-electrical[core]"` (aipe-core 0.2.0; `dab-sim stress` also needs `sim`).
+The output is an AIPE-Core 0.2 document, validated with Core's checker before it is written and
+serialised by Core (`--output`/`--out` to a file, otherwise stdout). Exit status: `0` written;
+`1` with `error: ...` on stderr when the inputs are rejected, the run is not a valid steady
+state, the document does not conform, or the extra is missing. Format and field meanings:
+AIPE-Core `docs/component-stress.md`; what this producer puts into them:
+[docs/component-stress.md](docs/component-stress.md).
+
+| Command | Input | Output |
+| --- | --- | --- |
+| `dab-sps stress` | the keys and flags of `dab-sps analyse`, including `l_magnetising_H` | one `component-stress` document from the analytical model: `provenance.method` `analytical`, every switching event marked `commutation_basis: current_direction` |
+| `dab-sps stress-set` | the rated point, same keys | a `component-stress-set`: `member.rated` (role `rated`), `member.half-load` and `member.fifth-load` (`partial_load`), `member.reverse-rated` (`other`); with `--output set.json` each member is a file next to it (`rated.json`, ...), on stdout the members are embedded |
+| `dab-sim stress --run DIR [--out F] [--cycles N]` | a run directory of `dab-sim run` whose summary is `valid` | one document reduced from the waveforms: `provenance.method` `simulated`, the dataset as an artifact; `commutation_basis` is `voltage_waveform` for a netlist with dead time, `current_direction` otherwise |
+
+Slots in every document: `switch.s1` ... `switch.s8`, `magnetic.series-inductor`,
+`magnetic.transformer` (windings `winding.primary`, `winding.secondary`), `capacitor.port1`,
+`capacitor.port2`; time zero is the rising edge of the primary bridge voltage. A
+`current_direction` label is a necessary condition for soft switching, not a guarantee.
+
+`dab-sim crosscheck` also writes `stress-analytical.json`, `stress-simulated.json` and
+`stress-comparison.md` and adds `component_stress` (`available`, `all_within_tolerance`,
+`max_abs_relative_difference`, `rows`) to `crosscheck.json`; a row outside its tolerance makes the
+command exit with 2. Without the `core` extra the comparison is reported as not available.
+
+From Python: `aipe_electrical.topologies.dab.stress.analytical_stress(op)`,
+`analytical_stress_set(rated)`, `simulated_stress(run_dir)` return `aipe_core` objects;
+`aipe_electrical.stress.write_stress(obj, path)` validates and writes,
+`compare_stress(a, b)` compares two documents on the quantities a consumer reads.
+
 ## Not provided
 
 - Modulation schemes other than single phase shift; topologies other than the dual active bridge.
 - In the analytical model: losses, dead time, charge-based ZVS; the magnetising current only when
-  `l_magnetising_H` is given, and never in `design` and `sweep`. The Level 2
+  `l_magnetising_H` is given. The Level 2
   simulation has dead time, output capacitance and losses, with behavioural (not manufacturer)
   device models.
 - Manufacturer SPICE models, comparison with another simulator, measurements, firmware.
-- Core engineering-state documents (AIPE-Workflows maps these reports into them).
+- Core engineering-state documents (AIPE-Workflows maps these reports into them); Component Stress
+  for transients, and voltage corners or weights in the stress set (the specification here states
+  fixed port voltages and no mission profile).

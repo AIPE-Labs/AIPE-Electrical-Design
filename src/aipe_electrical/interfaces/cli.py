@@ -120,7 +120,7 @@ def build_parser() -> argparse.ArgumentParser:
     _add_flags(analyse, _SPS_CIRCUIT + _SPS_PHASE + _SPS_MAGNETISING)
     design = sps_cmd.add_parser("design", help="size the total series inductance for a power at a phase shift")
     _add_io(design)
-    _add_flags(design, [f for f in _SPS_CIRCUIT if f[1] != "l_series_total_H"] + _SPS_PHASE)
+    _add_flags(design, [f for f in _SPS_CIRCUIT if f[1] != "l_series_total_H"] + _SPS_PHASE + _SPS_MAGNETISING)
     waveform = sps_cmd.add_parser("waveform", help="sampled v_ab, n*v_cd, v_L and i_L over one period")
     _add_io(waveform)
     _add_flags(waveform, _SPS_CIRCUIT + _SPS_PHASE + _SPS_MAGNETISING)
@@ -135,7 +135,7 @@ def build_parser() -> argparse.ArgumentParser:
         "sweep", help="lossless design-space sweep over frequency, turns ratio and series inductance (screening)"
     )
     _add_io(sweep)
-    _add_flags(sweep, [f for f in _SPS_CIRCUIT if f[1] in ("v1_V", "v2_V")] + [_SPS_PHASE[2]])
+    _add_flags(sweep, [f for f in _SPS_CIRCUIT if f[1] in ("v1_V", "v2_V")] + [_SPS_PHASE[2]] + _SPS_MAGNETISING)
     for flag, key, help_text in _SPS_SWEEP_LISTS:
         sweep.add_argument(flag, dest=key, type=_float_list, default=None, help=help_text)
     sweep.add_argument(
@@ -153,6 +153,12 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help=f"comma-separated objectives for a Pareto front; choose from {', '.join(sorted(OBJECTIVES))}",
     )
+
+    def add_operating_point(parser: argparse.ArgumentParser) -> None:
+        _add_io(parser)
+        _add_flags(parser, _SPS_CIRCUIT + _SPS_PHASE + _SPS_MAGNETISING)
+
+    sim_cli.add_sps_stress_commands(sps_cmd, add_operating_point)
 
     dc = commands.add_parser("dcdc", help="continuous-conduction-mode sizing of basic DC-DC converters")
     dc.add_argument("topology", choices=list(json_io.DCDC_TOPOLOGIES))
@@ -196,9 +202,10 @@ def _run(args: argparse.Namespace) -> dict:
         if args.sps_command == "analyse":
             return json_io.analyse_sps(_payload(args, keys + ["l_magnetising_H"], json_io.SPS_PHASE_KEYS))
         if args.sps_command == "design":
-            return json_io.design_sps(_payload(args, keys, ("phi_rad", "phi_deg")))
+            return json_io.design_sps(_payload(args, keys + ["l_magnetising_H"], ("phi_rad", "phi_deg")))
         if args.sps_command == "sweep":
-            return json_io.sps_sweep(_payload(args, keys + ["require_zvs_current_direction", "pareto_objectives"]))
+            sweep_keys = keys + ["l_magnetising_H", "require_zvs_current_direction", "pareto_objectives"]
+            return json_io.sps_sweep(_payload(args, sweep_keys))
         payload = _payload(args, keys + ["l_magnetising_H", "samples_per_period", "origin"], json_io.SPS_PHASE_KEYS)
         return json_io.sps_waveform(payload)
     if args.command == "dcdc":

@@ -13,6 +13,7 @@ Modules
 ``plant``              cycle-averaged sampled-data plant of the output port
 ``control_baseline``   loop design and closed-loop host simulation
 ``crosscheck``         analytical model against executed ngspice runs, quantity by quantity
+``stress``             Component Stress (AIPE-Core 0.2) from the analytical model and from an executed run
 
 ``sps``, ``sweep``, ``spec``, ``gating`` and ``netlist`` import nothing outside the standard library;
 the others need the ``sim`` extra. Nothing is imported here, so ``import aipe_electrical.topologies.dab``

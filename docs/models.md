@@ -139,8 +139,9 @@ half-cycle. Consequences, all exact within the model:
 Benchmark with L_m = 1 mH: I_m,pk = 2 A; secondary switching and peak current 2·(100/7 + 2) = 32.571 A (28.571 A
 without); secondary RMS 27.925 A (27.355 A without). The executed ngspice run gives 32.52 A, 32.63 A and 27.929 A
 ([validation.md](validation.md)). With secondary-side leakage the placement is an approximation. The default
-(`l_magnetising=None`) reproduces the model of §1.1–1.6 and its report exactly; the design sweep (§4) does not
-use a magnetising inductance.
+(`l_magnetising=None`) reproduces the model of §1.1–1.6 and its report exactly. `design_for_power` and the
+design sweep (§4) take the same optional `l_magnetising`: it changes their secondary currents and the
+secondary current-direction flag, never the sized inductance, the phase shift or the primary side.
 
 ## 2. CCM DC-DC sizing — `aipe_electrical.analysis.dcdc`
 

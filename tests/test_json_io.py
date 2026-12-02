@@ -124,3 +124,16 @@ def test_optional_magnetising_inductance_key():
     assert "i_s_A" in json_io.sps_waveform({**base, "l_magnetising_H": 1e-3, "samples_per_period": 8})
     with pytest.raises(ValueError, match="l_magnetising"):
         json_io.analyse_sps({**base, "l_magnetising_H": 0})
+
+
+def test_design_and_sweep_accept_the_magnetising_inductance():
+    design = {"v1_V": 800, "v2_V": 400, "power_W": 10e3, "f_sw_Hz": 100e3, "phi_deg": 22.5}
+    plain, with_lm = json_io.design_sps(design), json_io.design_sps({**design, "l_magnetising_H": 1e-3})
+    assert "l_magnetising_H" not in plain and with_lm["l_magnetising_H"] == 1e-3
+    assert with_lm["series_inductance_total_H"] == plain["series_inductance_total_H"]
+    assert with_lm["secondary_current_peak_A"] == pytest.approx(plain["secondary_current_peak_A"] + 4.0)
+    assert with_lm["series_current_rms_primary_A"] == plain["series_current_rms_primary_A"]
+    sweep = {"v1_V": 800, "v2_V": 390, "power_W": 500, "f_sw_Hz": [100e3], "turns_ratio_np_ns": [2.0],
+             "l_series_total_H": [35e-6], "require_zvs_current_direction": True}  # fmt: skip
+    assert json_io.sps_sweep(sweep)["points_returned"] == 0
+    assert json_io.sps_sweep({**sweep, "l_magnetising_H": 2e-3})["points"][0]["l_magnetising_H"] == 2e-3

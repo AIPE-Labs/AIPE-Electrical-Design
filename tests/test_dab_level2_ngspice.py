@@ -52,7 +52,7 @@ CHANNEL_UNITS = {
         name: "V"
         for name in ("v_a", "v_b", "v_c", "v_d", "v_dc1", "v_dc2", "v_ab", "v_cd", "v_cd_ref", "v_tp", "v_ts", "v_L")
     },
-    **{name: "A" for name in ("i_L", "i_m", "i_s", "i_p_ideal", "i_dc1", "i_dc2")},
+    **{name: "A" for name in ("i_L", "i_m", "i_s", "i_p_ideal", "i_dc1", "i_dc2", "i_bridge1", "i_bridge2")},
     "p_1": "W",
     "p_2": "W",
     **{f"i_{s}": "A" for s in SWITCHES},

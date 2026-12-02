@@ -26,6 +26,8 @@ capabilities:
   - dab-switching-circuit-generation
   - waveform-analysis-engine
   - solver-tool-qualification
+  # Added in v0.4.0:
+  - component-stress-production
 inputs:
   - name: sps-operating-point
     description: >-
@@ -63,13 +65,19 @@ outputs:
     description: >-
       Analytical against simulated values of one operating point, quantity by quantity, with difference,
       stated tolerance and pass flag (schema aipe-dab-sps-crosscheck/0.1).
+  - name: component-stress
+    description: >-
+      AIPE-Core 0.2 Component Stress documents and sets for the dual active bridge - from the analytical model
+      (with or without magnetising inductance), at the design's operating points with roles, and reduced from
+      an executed ngspice run. Built from Core's typed objects, checked with Core's validator.
   - name: dab-control-baseline
     description: >-
       Compensator coefficients, z-plane margins and closed-loop host-simulation traces (nominal, fault and
       input-sag scenarios); no firmware and no controller hardware involved.
   - name: dcdc-ccm-design
     description: Duty cycle, inductances, capacitances and inductor current stresses of the small-ripple CCM model.
-dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib)
+dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib), core (aipe-core 0.2.0)
+# The Component Stress output uses AIPE-Core 0.2.0; the fields below stay at 0.1.x until the Registry schema accepts 0.2.x.
 compatibility: {core: 0.1.x, engineering_state: 0.1.x, integration: mapped}
 tools:
   - id: python
@@ -82,6 +90,7 @@ tools:
       - averaged-control-analysis
       - dab-switching-circuit-generation
       - waveform-analysis-engine
+      - component-stress-production
     licence_class: open_source
     optional: false
     interfaces: [cli, python]
@@ -113,6 +122,9 @@ validation:
     - tests/test_losses.py
     - tests/test_piecewise.py
     - tests/test_dab_crosscheck.py
+    - tests/test_dab_stress.py
+    - tests/test_dab_stress_ngspice.py
+    - tests/test_stress_generic.py
     - tests/test_dab_ngspice.py
     - tests/test_dab_level2_ngspice.py
     - tests/test_dab_spec_netlist.py
@@ -141,7 +153,11 @@ validation:
       One modulation scheme (single phase shift) and one topology (dual active bridge). The analytical model
       neglects the magnetising current unless a magnetising inductance is passed - without it, at the 10 kW
       point with L_m = 1 mH, the simulated secondary switching current is 14 % above the analytical value
-      (docs/validation.md). The design sweep never includes it.
+      (docs/validation.md).
+    - >-
+      Component Stress from the analytical model marks every switching event as decided from the current
+      direction (a necessary condition); only the reduction of a Level 2 run reads soft or hard from the
+      drain-source voltage. Steady state only.
     - >-
       Solver tests execute on every push against the ngspice package of the GitHub Ubuntu runner (ngspice 45.2 on 2026-12-01; 42 on Ubuntu 24.04) and CI fails if one is
       skipped; locally they are skipped when ngspice is absent. The simulated models are Level 1 ideal and
@@ -162,6 +178,7 @@ documentation:
   - README.md
   - AGENTS.md
   - docs/models.md
+  - docs/component-stress.md
   - docs/dab-simulation-models.md
   - docs/dab-control.md
   - docs/waveform-dataset.md
