@@ -14,10 +14,22 @@ A topology unit holds everything this repository knows about that topology at ci
 ``stress``                  AIPE-Core Component Stress from the analytical model and from an executed run
 ==========================  =====================================================================
 
-Generic parts live outside: :mod:`aipe_electrical.ngspice`, :mod:`aipe_electrical.waveforms`,
-:mod:`aipe_electrical.control`, :mod:`aipe_electrical.optimisation`, :mod:`aipe_electrical.stress`.
-Adding a topology means adding
-one sub-package here with the same parts and a cross-check test; nothing generic has to change.
+Not every unit has every part: a topology without a screening sweep has no ``sweep``.
 
-Available: :mod:`aipe_electrical.topologies.dab` (dual active bridge, single phase shift).
+Generic parts live outside and are shared by all units:
+
+* :mod:`aipe_electrical.ngspice` (rawfile reader, runner, :mod:`~aipe_electrical.ngspice.experiment`),
+  :mod:`aipe_electrical.netlists` (ideal switch position, device models, solver lines),
+* :mod:`aipe_electrical.waveforms`, :mod:`aipe_electrical.control`, :mod:`aipe_electrical.optimisation`,
+* :mod:`aipe_electrical.stress` (Component Stress building, stress sets, comparison) and
+  :mod:`aipe_electrical.stress_reduction` (sampled waveforms to Component Stress records),
+* :mod:`aipe_electrical.crosschecks` (cross-check rows, summary, Component Stress comparison).
+
+Adding a topology means adding one sub-package here with these parts, its commands in
+:mod:`aipe_electrical.interfaces` and a cross-check test. No other unit and nothing generic has to change.
+
+Available:
+
+* :mod:`aipe_electrical.topologies.dab` (dual active bridge, single phase shift),
+* :mod:`aipe_electrical.topologies.three_phase_inverter` (two-level, sine-triangle PWM).
 """

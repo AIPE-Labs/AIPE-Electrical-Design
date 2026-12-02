@@ -20,6 +20,7 @@ SIM_TEST_MODULES = [
     "test_dab_ngspice.py",
     "test_dataset.py",
     "test_gating.py",
+    "test_inverter_circuit.py",
     "test_metrics.py",
     "test_rawfile.py",
     "test_sim_cli.py",
@@ -27,8 +28,8 @@ SIM_TEST_MODULES = [
 ]
 
 # Component Stress tests need aipe-core (extra ``core``); those on simulated data need the ``sim`` extra too.
-CORE_TEST_MODULES = ["test_dab_stress.py", "test_stress_generic.py"]
-CORE_AND_SIM_TEST_MODULES = ["test_dab_stress_ngspice.py"]
+CORE_TEST_MODULES = ["test_dab_stress.py", "test_inverter_stress.py", "test_stress_generic.py"]
+CORE_AND_SIM_TEST_MODULES = ["test_dab_stress_ngspice.py", "test_inverter_ngspice.py", "test_stress_reduction.py"]
 
 HAVE_SIM_EXTRA = all(importlib.util.find_spec(name) is not None for name in ("numpy", "h5py", "yaml"))
 HAVE_CORE_EXTRA = all(importlib.util.find_spec(name) is not None for name in ("aipe_core", "jsonschema"))

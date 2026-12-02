@@ -283,7 +283,7 @@ def cmd_sps_stress_set(args: argparse.Namespace) -> int:
 def cmd_sim_stress(args: argparse.Namespace) -> int:
     from aipe_electrical.topologies.dab import stress
 
-    _emit(stress.simulated_stress(args.run, cycles=args.cycles), args.out)
+    _emit(stress.simulated_stress(args.run, cycles=args.cycles, linear_tolerance=args.linear_tolerance), args.out)
     return 0
 
 
@@ -300,6 +300,206 @@ def add_sps_stress_commands(sps_commands: argparse._SubParsersAction, add_inputs
     )
     add_inputs(p)
     p.set_defaults(sim_func=cmd_sps_stress_set)
+
+
+def _inverter_operating_point(args: argparse.Namespace):
+    from aipe_electrical.interfaces import json_io
+
+    payload: dict = {}
+    if args.input is not None:
+        payload.update(_load_mapping(str(args.input)))
+    if any(getattr(args, key, None) is not None for key in json_io.INVERTER_ANGLE_KEYS):
+        for key in json_io.INVERTER_ANGLE_KEYS:
+            payload.pop(key, None)
+    for key in (*json_io.INVERTER_KEYS, *json_io.INVERTER_ANGLE_KEYS):
+        if getattr(args, key, None) is not None:
+            payload[key] = getattr(args, key)
+    return json_io.inverter_operating_point_from_dict(payload)
+
+
+def cmd_inverter_stress(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.three_phase_inverter import stress
+
+    _emit(stress.analytical_stress(_inverter_operating_point(args)), args.output)
+    return 0
+
+
+def cmd_inverter_stress_set(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.three_phase_inverter import stress
+
+    _emit(stress.analytical_stress_set(_inverter_operating_point(args), as_files=bool(args.output)), args.output)
+    return 0
+
+
+def add_inverter_stress_commands(inverter_commands: argparse._SubParsersAction, add_inputs) -> None:
+    """Register ``inverter-spwm stress`` and ``inverter-spwm stress-set``."""
+    p = inverter_commands.add_parser(
+        "stress", help="Component Stress (AIPE-Core 0.2) of one operating point from the switched model"
+    )
+    add_inputs(p)
+    p.set_defaults(sim_func=cmd_inverter_stress)
+    p = inverter_commands.add_parser(
+        "stress-set", help="Component Stress Set: the rated point with half and one-fifth load"
+    )
+    add_inputs(p)
+    p.set_defaults(sim_func=cmd_inverter_stress_set)
+
+
+def _load_inverter_spec(args: argparse.Namespace):
+    from aipe_electrical.topologies.three_phase_inverter.crosscheck import REFERENCE_POINTS, reference_spec
+    from aipe_electrical.topologies.three_phase_inverter.spec import InverterCircuitSpec
+
+    if getattr(args, "spec", None):
+        return InverterCircuitSpec.from_dict(_load_mapping(args.spec))
+    return reference_spec(REFERENCE_POINTS[getattr(args, "point", None) or "100kw"])
+
+
+def cmd_inverter_default_spec(args: argparse.Namespace) -> int:
+    import yaml
+
+    print(yaml.safe_dump(_load_inverter_spec(args).to_dict(), sort_keys=False))
+    return 0
+
+
+def cmd_inverter_netlist(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.three_phase_inverter.netlist import build_inverter_netlist
+
+    text = build_inverter_netlist(_load_inverter_spec(args))
+    if args.out:
+        Path(args.out).write_text(text, encoding="utf-8", newline="\n")
+    else:
+        sys.stdout.write(text)
+    return 0
+
+
+def cmd_inverter_run(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.three_phase_inverter.run import run_inverter
+
+    result = run_inverter(_load_inverter_spec(args), args.out, ngspice=args.ngspice)
+    brief = {
+        "run_dir": result.run_dir,
+        "succeeded": result.succeeded,
+        "valid": result.valid,
+        "status": result.status,
+        "messages": result.messages,
+        "spec_sha256": result.spec_sha256,
+        "solver_s": result.run.get("duration_s"),
+    }
+    if result.summary.get("dc_link"):
+        brief["p_dc_W"] = result.summary["dc_link"]["power_avg"]["value"]
+        brief["p_ac_W"] = result.summary["ac_side"]["power_avg"]["value"]
+        brief["i_phase_rms_A"] = result.summary["phases"]["a"]["current_rms"]["value"]
+    print(json.dumps(brief, indent=2, default=str))
+    if not result.succeeded:
+        return 1
+    return 0 if result.valid else 2
+
+
+def cmd_inverter_sim_stress(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.three_phase_inverter import stress
+
+    _emit(stress.simulated_stress(args.run, linear_tolerance=args.linear_tolerance), args.out)
+    return 0
+
+
+def cmd_inverter_crosscheck(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.three_phase_inverter.crosscheck import (
+        crosscheck_operating_point,
+        format_crosscheck_table,
+    )
+
+    report = crosscheck_operating_point(_load_inverter_spec(args), args.out, ngspice=args.ngspice)
+    sys.stdout.write(format_crosscheck_table(report))
+    print(
+        json.dumps(
+            {
+                "valid": report["simulation"]["valid"],
+                "status": report["simulation"]["status"],
+                "all_within_tolerance": report["all_within_tolerance"],
+                "max_abs_relative_difference": report["max_abs_relative_difference"],
+                "component_stress": {
+                    key: value
+                    for key, value in report["component_stress"].items()
+                    if key in ("available", "all_within_tolerance", "max_abs_relative_difference", "reason")
+                },
+                "timing": report["timing"],
+                "report": report["report_path"],
+            },
+            indent=2,
+        )
+    )
+    if not report["simulation"]["succeeded"]:
+        return 1
+    return 0 if report["all_within_tolerance"] else 2
+
+
+def cmd_inverter_control_design(args: argparse.Namespace) -> int:
+    from aipe_electrical.topologies.three_phase_inverter.control import design_dq_current_loop
+
+    spec = _load_inverter_spec(args)
+    design = design_dq_current_loop(
+        l_phase=spec.l_phase,
+        r_phase=args.r_phase if args.r_phase is not None else spec.r_phase,
+        f_sw=spec.pulses * spec.f_out,
+        v_dc=spec.v_dc,
+        crossover_hz=args.crossover_hz,
+    )
+    print(json.dumps(design, indent=2, default=str))
+    return 0 if design["margins"]["closed_loop_stable"] else 2
+
+
+def _add_inverter_commands(commands: argparse._SubParsersAction) -> None:
+    sim = commands.add_parser(
+        "inverter-sim", help="executed ngspice simulation of the three-phase inverter (needs the sim extra)"
+    )
+    sub = sim.add_subparsers(dest="inverter_sim_command", required=True)
+
+    def circuit(parser: argparse.ArgumentParser) -> None:
+        parser.add_argument("--spec", help="InverterCircuitSpec JSON/YAML file")
+        parser.add_argument(
+            "--point", choices=["100kw", "10kw"], help="reference point when no --spec is given (default 100kw)"
+        )
+
+    p = sub.add_parser("default-spec", help="print the specification of a reference point (YAML)")
+    circuit(p)
+    p.set_defaults(sim_func=cmd_inverter_default_spec)
+    p = sub.add_parser("netlist", help="print or write the generated ngspice netlist")
+    circuit(p)
+    p.add_argument("--out")
+    p.set_defaults(sim_func=cmd_inverter_netlist)
+    p = sub.add_parser("run", help="execute the experiment and write the run directory")
+    circuit(p)
+    p.add_argument("--out", required=True)
+    p.add_argument("--ngspice")
+    p.set_defaults(sim_func=cmd_inverter_run)
+    p = sub.add_parser("stress", help="Component Stress (AIPE-Core 0.2) reduced from a stored, valid run")
+    p.add_argument("--run", required=True, help="run directory written by inverter-sim run")
+    p.add_argument("--out", help="write the document to this file instead of stdout")
+    p.add_argument(
+        "--linear-tolerance",
+        type=float,
+        default=1e-4,
+        help="merge solver samples within this fraction of a channel's largest magnitude of a straight line "
+        "(default 1e-4; 0 keeps every sample, about 25 MB)",
+    )
+    p.set_defaults(sim_func=cmd_inverter_sim_stress)
+    p = sub.add_parser("crosscheck", help="compare the switched analytical model with an executed run")
+    circuit(p)
+    p.add_argument("--out", required=True)
+    p.add_argument("--ngspice")
+    p.set_defaults(sim_func=cmd_inverter_crosscheck)
+
+    control = commands.add_parser(
+        "inverter-control", help="dq current-loop baseline of the three-phase inverter (needs the sim extra)"
+    )
+    control_sub = control.add_subparsers(dest="inverter_control_command", required=True)
+    p = control_sub.add_parser("design", help="PI gains of the dq current loop and its z-plane margins")
+    circuit(p)
+    p.add_argument("--r-phase", type=float, help="phase resistance for the design, Ohm (default: the specification's)")
+    p.add_argument(
+        "--crossover-hz", type=float, help="loop crossover (default: a twentieth of the switching frequency)"
+    )
+    p.set_defaults(sim_func=cmd_inverter_control_design)
 
 
 def add_commands(commands: argparse._SubParsersAction) -> None:
@@ -342,6 +542,13 @@ def add_commands(commands: argparse._SubParsersAction) -> None:
     p.add_argument(
         "--cycles", type=int, default=1, help="switching periods taken from the end of the steady-state window"
     )
+    p.add_argument(
+        "--linear-tolerance",
+        type=float,
+        default=0.0,
+        help="merge solver samples within this fraction of a channel's largest magnitude of a straight line "
+        "(default 0: every sample is kept)",
+    )
     p.set_defaults(sim_func=cmd_sim_stress)
     p = dab_sub.add_parser(
         "crosscheck", help="compare the analytical SPS model with an executed run, quantity by quantity"
@@ -378,6 +585,8 @@ def add_commands(commands: argparse._SubParsersAction) -> None:
     p.add_argument("--ngspice")
     p.add_argument("--cycles", type=int, default=12)
     p.set_defaults(sim_func=cmd_control_verify)
+
+    _add_inverter_commands(commands)
 
 
 def run(args: argparse.Namespace) -> int:

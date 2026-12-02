@@ -27,12 +27,13 @@ __all__ = [
     "pieces_of",
     "require_core",
     "stress_scalars",
+    "stress_set",
     "to_waveform",
     "wrap_pieces",
     "write_stress",
 ]
 
-CORE_REQUIREMENT = "aipe-core[validation] @ git+https://github.com/AIPE-Labs/AIPE-Core@v0.2.0"
+CORE_REQUIREMENT = "aipe-core[validation] @ git+https://github.com/AIPE-Labs/AIPE-Core@v0.2.1"
 PRODUCER_ID = "aipe.electrical-design"
 PRODUCER_NAME = "AIPE Electrical Design"
 
@@ -208,6 +209,43 @@ def write_stress(stress, path: str | Path, validate: bool = True) -> Path:
     return path
 
 
+def stress_set(
+    identifier: str,
+    points: Sequence[dict[str, Any]],
+    build: Callable[[dict[str, Any], str], Any],
+    document_id_prefix: str,
+    description: str,
+    weight_basis: str | None = None,
+    as_files: bool = False,
+):
+    """``aipe_core.StressSet`` from design points, shared by the topologies.
+
+    Each point has ``id`` (``member.<name>``), ``role`` and whatever ``build(point, document_id)`` needs to
+    return its ``ComponentStress``; optional ``weight`` and ``description``. With ``as_files`` the members
+    are references (``<name>.json`` next to the set file, written by :func:`write_stress`); otherwise they
+    are embedded. A weight needs a ``weight_basis`` (``"time"`` or ``"energy"``).
+    """
+    core = require_core()
+    members = []
+    for point in points:
+        suffix = point["id"].split(".", 1)[1]
+        document = build(point, f"{document_id_prefix}-{suffix}")
+        reference = {"uri": f"{suffix}.json", "media_type": "application/json", "role": "component-stress"}
+        members.append(
+            core.StressSetMember(
+                point["id"],
+                point["role"],
+                document,
+                point.get("weight"),
+                point.get("description"),
+                reference if as_files else None,
+            )
+        )
+    if any(m.weight is not None for m in members) and weight_basis is None:
+        raise ValueError("weight_basis ('time' or 'energy') is required when a member has a weight")
+    return core.StressSet(identifier, tuple(members), weight_basis, description)
+
+
 # ------------------------------------------------------------------ what a consumer reads
 
 
@@ -222,6 +260,9 @@ def _event_groups(switch, switching_periods: int) -> dict[str, dict[str, Any]]:
             "per_switching_period": len(events) / switching_periods,
             "current_mean": sum(e.current for e in events) / len(events),
             "voltage_mean": sum(e.voltage for e in events) / len(events),
+            # What a switching-loss model that is linear in current sums up: the hard-switched current,
+            # averaged over all events of the kind (a soft event counts as zero).
+            "hard_current_abs_mean": sum(abs(e.current) for e in events if e.commutation == "hard") / len(events),
             "commutation": sorted({e.commutation for e in events}),
         }
     return groups
@@ -231,8 +272,8 @@ def stress_scalars(stress) -> dict[str, Any]:
     """The quantities a component-level consumer takes from a document, per slot.
 
     Switch positions (each with its class stress shifted to the slot): RMS, average and peak
-    currents, blocking voltage, and per kind of event its rate, mean current, mean voltage and
-    commutation. Magnetics: RMS current per winding, flux-linkage swing, DC bias. Capacitors:
+    currents, blocking voltage, and per kind of event its rate, mean current, mean voltage, the mean
+    hard-switched current (what a loss model linear in current sums up) and the commutation labels. Magnetics: RMS current per winding, flux-linkage swing, DC bias. Capacitors:
     RMS current and DC voltage. Everything is computed by Core's own methods.
     """
     switches = {}
@@ -330,6 +371,15 @@ def compare_stress(reference, other, tolerances: dict[str, float] | None = None)
                 mismatches.append(f"{slot}: {kind} commutation differs: {ex['commutation']} / {ey['commutation']}")
             row(slot, f"{kind} current", "A", "event_current", ex["current_mean"], ey["current_mean"], max(rms, 1e-12))
             row(slot, f"{kind} voltage", "V", "event_voltage", ex["voltage_mean"], ey["voltage_mean"])
+            row(
+                slot,
+                f"{kind} hard-switched current",
+                "A",
+                "event_current",
+                ex["hard_current_abs_mean"],
+                ey["hard_current_abs_mean"],
+                max(rms, 1e-12),
+            )
     for slot in sorted(set(a["magnetics"]) & set(b["magnetics"])):
         x, y = a["magnetics"][slot], b["magnetics"][slot]
         if set(x["winding_current_rms"]) != set(y["winding_current_rms"]):

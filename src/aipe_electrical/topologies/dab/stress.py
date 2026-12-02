@@ -371,29 +371,14 @@ def analytical_stress_set(
     (``<member id>.json`` next to the set file, written by :func:`aipe_electrical.stress.write_stress`);
     otherwise they are embedded.
     """
-    core = generic.require_core()
-    members = []
-    for point in points if points is not None else default_design_points(rated):
-        suffix = point["id"].split(".", 1)[1]
-        document = analytical_stress(point["op"], f"stress.dab-sps-{suffix}")
-        reference = {"uri": f"{suffix}.json", "media_type": "application/json", "role": "component-stress"}
-        members.append(
-            core.StressSetMember(
-                point["id"],
-                point["role"],
-                document,
-                point.get("weight"),
-                point.get("description"),
-                reference if as_files else None,
-            )
-        )
-    if any(m.weight is not None for m in members) and weight_basis is None:
-        raise ValueError("weight_basis ('time' or 'energy') is required when a member has a weight")
-    return core.StressSet(
+    return generic.stress_set(
         identifier,
-        tuple(members),
-        weight_basis,
+        points if points is not None else default_design_points(rated),
+        lambda point, name: analytical_stress(point["op"], name),
+        "stress.dab-sps",
         "Dual active bridge, single phase shift: analytical Component Stress at the design's operating points.",
+        weight_basis,
+        as_files,
     )
 
 
@@ -405,6 +390,7 @@ def simulated_stress(
     identifier: str | None = None,
     cycles: int | None = 1,
     current_threshold: float = 1e-3,
+    linear_tolerance: float = 0.0,
 ):
     """``aipe_core.ComponentStress`` reduced from the waveform dataset of an executed run.
 
@@ -435,9 +421,9 @@ def simulated_stress(
 
     import numpy as np
 
+    from aipe_electrical.stress_reduction import SampledWindow, switch_position_stress
     from aipe_electrical.topologies.dab.spec import DabCircuitSpec
     from aipe_electrical.waveforms.dataset import WaveformDataset
-    from aipe_electrical.waveforms.metrics import threshold_crossings
 
     core = generic.require_core()
     run_dir = Path(run_dir)
@@ -461,24 +447,13 @@ def simulated_stress(
     t0 = t1 - count * T
     span = count * T
 
-    inside = (t_all > t0) & (t_all < t1)
-    time = np.concatenate([[0.0], t_all[inside] - t0, [span]])
-
-    def channel(name: str) -> np.ndarray:
-        x = ds.get(name)
-        return np.concatenate([[np.interp(t0, t_all, x)], x[inside], [np.interp(t1, t_all, x)]])
-
-    def at(name: str, instants: np.ndarray) -> np.ndarray:
-        return np.interp(instants, t_all, ds.get(name))
-
-    def waveform(values: np.ndarray, unit: str, description: str | None = None):
-        return core.Waveform(tuple(float(t) for t in time), tuple(float(v) for v in values), unit, description)
-
-    def flux_linkage(voltage: np.ndarray):
-        integral = np.concatenate([[0.0], np.cumsum(0.5 * (voltage[1:] + voltage[:-1]) * np.diff(time))])
-        integral -= integral[-1] * time / span  # a residual mean voltage would be a drift, not a flux swing
-        mean = float(np.sum(0.5 * (integral[1:] + integral[:-1]) * np.diff(time)) / span)
-        return waveform(integral - mean, "V*s")
+    window = SampledWindow(ds, t0, t1, linear_tolerance, span=span)
+    channel, waveform, flux_linkage, mean = (
+        window.channel,
+        window.waveform,
+        window.flux_linkage,
+        window.mean,
+    )
 
     dataset_artifact = {
         "uri": "waveforms.h5",
@@ -497,7 +472,13 @@ def simulated_stress(
             f"ngspice {solver}; netlist SHA-256 {summary.get('run', {}).get('netlist_sha256')}; maximum step T/"
             f"{spec.sim.max_step_fraction}.",
             f"Reduced from {count} switching period(s) at the end of the steady-state window; t = 0 is the rising "
-            "edge of v_ab. Every solver sample is a breakpoint; nothing is averaged.",
+            "edge of v_ab. "
+            + (
+                f"Runs of solver samples within {linear_tolerance:g} of the channel's largest magnitude of a straight "
+                "line are merged into one piece; switching events are untouched."
+                if linear_tolerance > 0
+                else "Every solver sample is a breakpoint; nothing is averaged."
+            ),
             f"Series resistance {spec.r_series_p:g} Ohm, switch on-resistance {spec.switch.r_on:g} Ohm, magnetising "
             f"inductance {spec.l_m:g} H, dead time {spec.dead_time:g} s, output capacitance {spec.switch.c_oss:g} F.",
             "Switch currents are those of the whole position (channel, anti-parallel diode, output-capacitance and "
@@ -517,85 +498,29 @@ def simulated_stress(
     )
 
     # ---- switch positions
-    vg_half = spec.switch.gate_voltage / 2
-    edge_margin = 2 * spec.t_max
-    edge_slack = 0.25 * spec.switch.gate_rise_fall if spec.switch.gate_rise_fall > 0 else 1e-9 * T
     i_scale = max(float(np.max(np.abs(channel(f"i_{s}")))) for s in SWITCHES)
-    threshold = current_threshold * i_scale
-    edges: dict[str, dict[str, np.ndarray]] = {}
-    for s in SWITCHES:
-        crossing = {kind: threshold_crossings(t_all, ds.get(f"g_{s}"), vg_half, kind) for kind in ("rising", "falling")}
-        # A gate edge of the ideal model sits exactly on the window boundary (t = 0 is the rising edge of v_ab).
-        # Its crossing time is interpolated and may fall a rounding error to either side, so the window for
-        # edges is opened a fraction of the gate edge time early: the edge at the start is counted once, the
-        # same edge one window later not at all.
-        edges[s] = {kind: x[(x >= t0 - edge_slack) & (x < t1 - edge_slack)] for kind, x in crossing.items()}
     complement = {s: next(o for o in SWITCHES if o != s and LEG_OF[o] == LEG_OF[s]) for s in SWITCHES}
-
-    switch_classes = {}
-    for s in SWITCHES:
-        i, gate, v_ds = channel(f"i_{s}"), channel(f"g_{s}"), channel(f"v_ds_{s}")
-        blocking = float(np.max(v_ds))
-        intervals = []
-        for k in range(len(time) - 1):
-            if time[k + 1] > time[k] and max(abs(i[k]), abs(i[k + 1])) > threshold:
-                state = "on" if 0.5 * (gate[k] + gate[k + 1]) > vg_half else "off"
-                intervals.append(
-                    core.ConductionInterval(float(time[k]), float(time[k + 1]), float(i[k]), float(i[k + 1]), state)
-                )
-        events = []
-        on, off = edges[s]["rising"], edges[s]["falling"]
-        other = complement[s]
-
-        def position_current(instants: np.ndarray, s: str = s, other: str = other) -> np.ndarray:
-            # i_this - i_complement is the current the leg exchanges with the AC side, signed as this position
-            # carries it. It is continuous through the commutation, so its value at the gate edge is the current
-            # the position takes over (turn-on) or gives up (turn-off), without choosing a sampling offset.
-            return at(f"i_{s}", instants) - at(f"i_{other}", instants)
-
-        i_on, v_before_on = position_current(on), at(f"v_ds_{s}", on - edge_margin)
-        i_off, v_after_off = position_current(off), at(f"v_ds_{s}", off + 4 * spec.t_max)
-        for k, t in enumerate(on):
-            if dead_time_modelled:
-                soft = v_before_on[k] < 0.05 * blocking
-            else:
-                soft = i_on[k] <= threshold
-            voltage = min(max(float(v_before_on[k]), 0.0), blocking) if dead_time_modelled else blocking
-            events.append(
-                core.SwitchingEvent(
-                    max(float(t - t0), 0.0), "turn_on", voltage, float(i_on[k]), "soft" if soft else "hard"
-                )
-            )
-        for k, t in enumerate(off):
-            hard = i_off[k] > threshold
-            voltage = min(max(float(v_after_off[k]), 0.0), blocking)
-            events.append(
-                core.SwitchingEvent(
-                    max(float(t - t0), 0.0), "turn_off", voltage, float(i_off[k]), "hard" if hard else "soft"
-                )
-            )
-        other_on = edges[other]["rising"]
-        i_before = position_current(other_on)
-        v_after = at(f"v_ds_{s}", other_on + 4 * spec.t_max)
-        for k, t in enumerate(other_on):
-            if i_before[k] < -threshold:  # still conducting in reverse when the complementary switch turns on
-                voltage = min(max(float(v_after[k]), 0.0), blocking)
-                events.append(
-                    core.SwitchingEvent(
-                        max(float(t - t0), 0.0), "reverse_recovery", voltage, float(i_before[k]), "hard"
-                    )
-                )
-        order = {"turn_on": 0, "turn_off": 1, "reverse_recovery": 2}
-        switch_classes[f"class.{s.lower()}"] = core.SwitchStress(
+    switch_classes = {
+        f"class.{s.lower()}": switch_position_stress(
+            window,
             f"class.{s.lower()}",
-            span,
-            blocking,
-            tuple(intervals),
-            tuple(sorted(events, key=lambda e: (e.time, order[e.kind]))),
-            "voltage_waveform" if dead_time_modelled else "current_direction",
-            prov,
-            f"{_SWITCH_TEXT[s]} ({'high' if s in HIGH_SIDE else 'low'} side), from channels i_{s}, g_{s}, v_ds_{s}.",
+            current=f"i_{s}",
+            gate=f"g_{s}",
+            v_ds=f"v_ds_{s}",
+            complement_current=f"i_{complement[s]}",
+            complement_gate=f"g_{complement[s]}",
+            gate_level=spec.switch.gate_voltage / 2,
+            current_threshold=current_threshold * i_scale,
+            # A gate edge of the ideal model sits exactly on the window boundary (t = 0 is the rising edge of v_ab).
+            edge_slack=0.25 * spec.switch.gate_rise_fall if spec.switch.gate_rise_fall > 0 else 1e-9 * T,
+            settle_time=4 * spec.t_max,
+            read_voltage_waveform=dead_time_modelled,
+            provenance=prov,
+            description=f"{_SWITCH_TEXT[s]} ({'high' if s in HIGH_SIDE else 'low'} side), "
+            f"from channels i_{s}, g_{s}, v_ds_{s}.",
         )
+        for s in SWITCHES
+    }
 
     # ---- magnetics
     i_l, i_s, i_m = channel("i_L"), channel("i_s"), channel("i_m")
@@ -606,7 +531,7 @@ def simulated_stress(
             {"winding.series-inductor": waveform(i_l, "A")},
             "winding.series-inductor",
             flux_linkage(channel("v_L")),
-            float(np.sum(0.5 * (i_l[1:] + i_l[:-1]) * np.diff(time)) / span),
+            mean(i_l),
             prov,
             description="Flux linkage from the voltage across the external series inductor (channel v_L).",
         ),
@@ -619,16 +544,13 @@ def simulated_stress(
             },
             "winding.primary",
             flux_linkage(channel("v_tp")),
-            float(np.sum(0.5 * (i_m[1:] + i_m[:-1]) * np.diff(time)) / span),
+            mean(i_m),
             prov,
             description="Flux linkage from the primary winding voltage (channel v_tp); bias from the mean of i_m.",
         ),
     }
 
     # ---- capacitors
-    def mean(values: np.ndarray) -> float:
-        return float(np.sum(0.5 * (values[1:] + values[:-1]) * np.diff(time)) / span)
-
     bridge1, bridge2 = channel("i_bridge1"), channel("i_bridge2")
     has_link1 = spec.dc_link1.capacitance > 0 or spec.dc_link1.local_decoupling_capacitance > 0
     has_port2 = spec.port2.type == "rc_load" or spec.dc_link2.capacitance > 0

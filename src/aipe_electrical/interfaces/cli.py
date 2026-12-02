@@ -47,6 +47,20 @@ _SPS_PHASE = [
 _SPS_MAGNETISING = [
     ("--l-magnetising", "l_magnetising_H", "optional magnetising inductance, primary referred, H (default: neglected)"),
 ]
+_INVERTER = [
+    ("--v-dc", "v_dc_V", "DC-link voltage, V"),
+    ("--v-ll-rms", "v_ll_rms_V", "line-to-line RMS voltage of the three-phase source, V"),
+    ("--f-out", "f_out_Hz", "fundamental frequency, Hz"),
+    ("--pulses", "pulses", "switching periods per fundamental period (integer; an odd multiple of 3 is symmetric)"),
+    ("--power", "power_W", "active power delivered to the source, W (negative: rectifier operation)"),
+    ("--l-phase", "l_phase_H", "inductance per phase, H"),
+    ("--power-factor", "power_factor", "displacement power factor in (0, 1], lagging"),
+    (
+        "--displacement-angle-deg",
+        "displacement_angle_deg",
+        "angle by which the current lags the source voltage, degrees",
+    ),
+]
 _SPS_SWEEP_LISTS = [
     ("--f-sw", "f_sw_Hz", "switching frequencies, Hz, comma-separated"),
     ("--turns-ratio-np-ns", "turns_ratio_np_ns", "turns ratios N_p/N_s, comma-separated"),
@@ -160,6 +174,22 @@ def build_parser() -> argparse.ArgumentParser:
 
     sim_cli.add_sps_stress_commands(sps_cmd, add_operating_point)
 
+    inverter = commands.add_parser(
+        "inverter-spwm", help="three-phase two-level inverter with sine-triangle PWM (switched ideal model)"
+    )
+    inverter_cmd = inverter.add_subparsers(dest="inverter_command", required=True)
+    inverter_analyse = inverter_cmd.add_parser(
+        "analyse", help="operating-point report: fundamental, switched-model stresses and closed forms"
+    )
+    _add_io(inverter_analyse)
+    _add_flags(inverter_analyse, _INVERTER)
+
+    def add_inverter_point(parser: argparse.ArgumentParser) -> None:
+        _add_io(parser)
+        _add_flags(parser, _INVERTER)
+
+    sim_cli.add_inverter_stress_commands(inverter_cmd, add_inverter_point)
+
     dc = commands.add_parser("dcdc", help="continuous-conduction-mode sizing of basic DC-DC converters")
     dc.add_argument("topology", choices=list(json_io.DCDC_TOPOLOGIES))
     _add_io(dc)
@@ -208,6 +238,9 @@ def _run(args: argparse.Namespace) -> dict:
             return json_io.sps_sweep(_payload(args, sweep_keys))
         payload = _payload(args, keys + ["l_magnetising_H", "samples_per_period", "origin"], json_io.SPS_PHASE_KEYS)
         return json_io.sps_waveform(payload)
+    if args.command == "inverter-spwm":
+        keys = [key for _, key, _ in _INVERTER]
+        return json_io.analyse_inverter_spwm(_payload(args, keys, json_io.INVERTER_ANGLE_KEYS))
     if args.command == "dcdc":
         return json_io.dcdc_design(args.topology, _payload(args, [key for _, key, _ in _DCDC]))
     return json_io.buck_losses(_payload(args, [key for _, key, _ in _BUCK_LOSSES]))

@@ -14,9 +14,11 @@ from typing import Any
 from aipe_electrical.analysis import dcdc, losses
 from aipe_electrical.topologies.dab import sps as dab_sps
 from aipe_electrical.topologies.dab import sweep as dab_sps_sweep
+from aipe_electrical.topologies.three_phase_inverter import spwm as inverter_spwm
 
 __all__ = [
     "DCDC_TOPOLOGIES",
+    "analyse_inverter_spwm",
     "analyse_sps",
     "buck_losses",
     "dcdc_design",
@@ -263,3 +265,46 @@ def buck_losses(payload: Mapping[str, Any]) -> dict:
         v_f_diode=_number(payload, "v_f_diode_V") if payload.get("v_f_diode_V") is not None else None,
         ripple_current_pp=_optional_number(payload, "ripple_current_pp_A", 0.0),
     ).to_dict()
+
+
+# ------------------------------------------------------------------ three-phase inverter
+
+INVERTER_KEYS = ("v_dc_V", "v_ll_rms_V", "f_out_Hz", "pulses", "power_W", "l_phase_H")
+INVERTER_ANGLE_KEYS = ("power_factor", "displacement_angle_deg")
+
+
+def inverter_operating_point_from_dict(payload: Mapping[str, Any]) -> inverter_spwm.SpwmOperatingPoint:
+    """Build an inverter operating point.
+
+    Keys: ``v_dc_V``, ``v_ll_rms_V``, ``f_out_Hz``, ``pulses`` (integer), ``power_W``, ``l_phase_H`` and
+    exactly one of ``power_factor`` (in (0, 1], lagging unless ``leading`` is true) or
+    ``displacement_angle_deg`` (positive: the current lags the source voltage).
+    """
+    given = [key for key in INVERTER_ANGLE_KEYS if payload.get(key) is not None]
+    if len(given) != 1:
+        raise ValueError(f"give exactly one of {', '.join(INVERTER_ANGLE_KEYS)}; got {given or 'none'}")
+    pulses = _number(payload, "pulses")
+    if pulses != int(pulses):
+        raise ValueError(f"'pulses' must be an integer, got {payload['pulses']!r}")
+    common = {
+        "v_dc": _number(payload, "v_dc_V"),
+        "v_ll_rms": _number(payload, "v_ll_rms_V"),
+        "f_out": _number(payload, "f_out_Hz"),
+        "pulses": int(pulses),
+        "power": _number(payload, "power_W"),
+        "l_phase": _number(payload, "l_phase_H"),
+    }
+    if given[0] == "power_factor":
+        leading = payload.get("leading", False)
+        if not isinstance(leading, bool):
+            raise ValueError("'leading' must be true or false")
+        return inverter_spwm.SpwmOperatingPoint.from_power_factor(
+            **common, power_factor=_number(payload, "power_factor"), leading=leading
+        )
+    angle = math.radians(_number(payload, "displacement_angle_deg"))
+    return inverter_spwm.SpwmOperatingPoint(displacement_angle=angle, **common)
+
+
+def analyse_inverter_spwm(payload: Mapping[str, Any]) -> dict:
+    """Report of :func:`aipe_electrical.topologies.three_phase_inverter.spwm.analyse` for a JSON operating point."""
+    return inverter_spwm.analyse(inverter_operating_point_from_dict(payload))

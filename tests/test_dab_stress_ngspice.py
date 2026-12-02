@@ -90,7 +90,7 @@ def test_level1_agrees_with_the_analytical_document_on_what_a_consumer_reads(lev
     assert not comparison["mismatches"], comparison["mismatches"]  # same events, same soft/hard labels
     assert not outside, outside
     assert comparison["max_abs_relative_difference"] < 0.005
-    assert len(comparison["rows"]) == 83
+    assert len(comparison["rows"]) == 99
     rows = {(r["slot"], r["quantity"]): r for r in comparison["rows"]}
     assert abs(rows["switch.s1", "current_rms"]["relative_difference"]) < 1e-3
     assert abs(rows["capacitor.port2", "current_rms"]["relative_difference"]) < 5e-3
@@ -122,6 +122,15 @@ def test_whole_window_document_has_the_same_scalars_as_one_period(level1, level1
         assert (len(record.events_of("turn_on")), len(record.events_of("turn_off"))) == (4, 4)
     with pytest.raises(ValueError, match="cycles must be between 1 and 4"):
         dab_stress.simulated_stress(level1_run.run_dir, cycles=5)
+
+
+def test_merging_straight_runs_is_optional_and_stated(level1, level1_run):
+    merged = dab_stress.simulated_stress(level1_run.run_dir, linear_tolerance=1e-4)
+    assert len(aipe_core.dumps(merged)) < len(aipe_core.dumps(level1)) / 3
+    comparison = generic.compare_stress(level1, merged)
+    assert comparison["all_within_tolerance"] and comparison["max_abs_relative_difference"] < 1e-3
+    assert "nothing is averaged" in " ".join(level1.provenance.to_dict()["assumptions"])
+    assert "straight line are merged" in " ".join(merged.provenance.to_dict()["assumptions"])
 
 
 def test_bridge_current_channels_close_kirchhoff_at_the_dc_nodes(level1_run, level2_run):
@@ -185,7 +194,7 @@ def test_crosscheck_includes_the_component_stress_comparison(ngspice, tmp_path):
     report = crosscheck_operating_point(out_dir=tmp_path, ngspice=ngspice)
     stress = report["component_stress"]
     assert stress["available"] and stress["all_within_tolerance"] and report["all_within_tolerance"]
-    assert stress["rows_compared"] == 83 and stress["max_abs_relative_difference"] < 0.005
+    assert stress["rows_compared"] == 99 and stress["max_abs_relative_difference"] < 0.005
     for name in ("stress-analytical.json", "stress-simulated.json"):
         assert aipe_core.validate(aipe_core.load(tmp_path / name)) == []
     assert "| switch.s1 | current_rms | A |" in (tmp_path / "stress-comparison.md").read_text(encoding="utf-8")

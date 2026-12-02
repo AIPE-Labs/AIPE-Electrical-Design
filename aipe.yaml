@@ -8,7 +8,9 @@ description: >-
   dual active bridge with single-phase-shift modulation: the lossless analytical model, the executed
   ngspice switching simulation (ideal Level 1 and behavioural Level 2), the digital control baseline
   (modulator, cycle-averaged plant, PI and 2P2Z loops) and a cross-check of the analytical against the
-  simulated results. Also CCM DC-DC sizing and first-order buck losses. The simulation and control
+  simulated results. For the three-phase two-level inverter with sine-triangle PWM (since v0.5.0): a
+  switched ideal model with closed forms, the executed ngspice circuit with ideal elements, a cross-check
+  and a dq current-loop design. Also CCM DC-DC sizing and first-order buck losses. The simulation and control
   code was moved here from AIPE-Simulation-Skills 0.2.1 in v0.3.0. Formerly the AIPE Design Agent
   (id aipe.design-agent); the legacy PEA application was retired in v0.2.0 (last revision: commit e19baaf).
 status: experimental
@@ -28,6 +30,9 @@ capabilities:
   - solver-tool-qualification
   # Added in v0.4.0:
   - component-stress-production
+  # Added in v0.5.0:
+  - three-phase-inverter-spwm-analysis
+  - three-phase-inverter-circuit-generation
 inputs:
   - name: sps-operating-point
     description: >-
@@ -41,6 +46,11 @@ inputs:
     description: >-
       ControlDesign (JSON or YAML): plant parameters, loop bandwidth and phase-margin targets, modulator
       configuration and protection limits of the digital SPS control baseline; defaults to the 10 kW case.
+  - name: inverter-operating-point
+    description: >-
+      DC-link voltage, line-to-line RMS source voltage, fundamental frequency, pulse number, power, power
+      factor or displacement angle and inductance per phase of the three-phase two-level inverter; JSON keys
+      carry SI unit suffixes. InverterCircuitSpec (JSON or YAML) for the executed circuit.
   - name: dcdc-specification
     description: >-
       Input and output voltage, output current, switching frequency and ripple fractions for CCM sizing
@@ -70,15 +80,27 @@ outputs:
       AIPE-Core 0.2 Component Stress documents and sets for the dual active bridge - from the analytical model
       (with or without magnetising inductance), at the design's operating points with roles, and reduced from
       an executed ngspice run. Built from Core's typed objects, checked with Core's validator.
+  - name: inverter-spwm-analysis
+    description: >-
+      Fundamental quantities, the switched ideal model (phase current with ripple, forward and reverse
+      conduction of the switch positions, DC-link capacitor current) and the classical closed forms.
+  - name: inverter-simulation-run
+    description: >-
+      Run directory of the executed inverter circuit (summary schema aipe-inverter-waveform-summary/0.1) and
+      the cross-check of the switched model against it (schema aipe-inverter-spwm-crosscheck/0.1) with run
+      times; Component Stress documents and sets for the inverter from both.
+  - name: inverter-current-loop-design
+    description: PI gains, z-plane margins and step response of the dq current loop on the averaged plant.
   - name: dab-control-baseline
     description: >-
       Compensator coefficients, z-plane margins and closed-loop host-simulation traces (nominal, fault and
       input-sag scenarios); no firmware and no controller hardware involved.
   - name: dcdc-ccm-design
     description: Duty cycle, inductances, capacitances and inductor current stresses of the small-ripple CCM model.
-dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib), core (aipe-core 0.2.0)
-# The Component Stress output uses AIPE-Core 0.2.0; the fields below stay at 0.1.x until the Registry schema accepts 0.2.x.
-compatibility: {core: 0.1.x, engineering_state: 0.1.x, integration: mapped}
+dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib), core (aipe-core 0.2.1)
+# The Component Stress output is built with AIPE-Core 0.2.1 (contract 0.2). This package writes no engineering-state
+# documents; AIPE-Workflows maps its reports into them.
+compatibility: {core: 0.2.x, engineering_state: 0.2.x, integration: mapped}
 tools:
   - id: python
     name: Python
@@ -91,6 +113,8 @@ tools:
       - dab-switching-circuit-generation
       - waveform-analysis-engine
       - component-stress-production
+      - three-phase-inverter-spwm-analysis
+      - three-phase-inverter-circuit-generation
     licence_class: open_source
     optional: false
     interfaces: [cli, python]
@@ -101,7 +125,7 @@ tools:
       - Python 3.10+. Simulation, sampled-waveform analysis and control design need the sim extra (numpy, h5py, PyYAML).
   - id: ngspice
     name: ngspice
-    capabilities: [switching-circuit-simulation, dab-switching-circuit-generation, solver-tool-qualification, waveform-analysis-engine]
+    capabilities: [switching-circuit-simulation, dab-switching-circuit-generation, three-phase-inverter-circuit-generation, solver-tool-qualification, waveform-analysis-engine]
     licence_class: open_source
     optional: true
     interfaces: [cli, netlist]
@@ -125,6 +149,12 @@ validation:
     - tests/test_dab_stress.py
     - tests/test_dab_stress_ngspice.py
     - tests/test_stress_generic.py
+    - tests/test_stress_reduction.py
+    - tests/test_shared_parts.py
+    - tests/test_inverter_spwm.py
+    - tests/test_inverter_stress.py
+    - tests/test_inverter_circuit.py
+    - tests/test_inverter_ngspice.py
     - tests/test_dab_ngspice.py
     - tests/test_dab_level2_ngspice.py
     - tests/test_dab_spec_netlist.py
@@ -150,7 +180,10 @@ validation:
       negligible magnetising current and no losses; |phi| <= pi/2.
     - ZVS results are necessary current-direction conditions of the lossless model, not charge-based ZVS verification.
     - >-
-      One modulation scheme (single phase shift) and one topology (dual active bridge). The analytical model
+      One modulation scheme per topology: single phase shift for the dual active bridge, sine-triangle PWM
+      for the three-phase two-level inverter (no space-vector PWM, no dead time, no LCL filter; the inverter
+      circuit runs in open loop and is nearly lossless on purpose, its current-loop baseline is a design on
+      the averaged plant without a closed-loop switching simulation). The analytical DAB model
       neglects the magnetising current unless a magnetising inductance is passed - without it, at the 10 kW
       point with L_m = 1 mH, the simulated secondary switching current is 14 % above the analytical value
       (docs/validation.md).
@@ -179,6 +212,7 @@ documentation:
   - AGENTS.md
   - docs/models.md
   - docs/component-stress.md
+  - docs/three-phase-inverter.md
   - docs/dab-simulation-models.md
   - docs/dab-control.md
   - docs/waveform-dataset.md

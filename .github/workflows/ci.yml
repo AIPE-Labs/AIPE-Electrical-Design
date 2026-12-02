@@ -27,6 +27,7 @@ jobs:
         run: |
           aipe-electrical dab-sps analyse --input examples/dab-10kw-sps.json --output /tmp/analysis.json
           aipe-electrical dab-sim netlist --out /tmp/dab-level1.cir
+          aipe-electrical inverter-spwm analyse --input examples/inverter-100kw-spwm.json --output /tmp/inverter.json
       - name: Add aipe-core only (Component Stress from the analytical model needs nothing else)
         run: |
           python -m pip install -e ".[dev,core]"
@@ -39,6 +40,12 @@ jobs:
           aipe-electrical dab-sps stress --input examples/dab-10kw-sps.json --l-magnetising 1e-3 --output stress/analytical-with-lm.json
           aipe-electrical dab-sps stress-set --input examples/dab-10kw-sps.json --l-magnetising 1e-3 --output stress/set/stress-set.json
           aipe-core validate stress/*.json stress/set/*.json
+      - name: Component Stress documents of the 100 kW and 10 kW inverter pass AIPE-Core's checker
+        run: |
+          aipe-electrical inverter-spwm stress --input examples/inverter-100kw-spwm.json --output stress-inverter/100kw.json
+          aipe-electrical inverter-spwm stress --input examples/inverter-10kw-spwm.json --output stress-inverter/10kw.json
+          aipe-electrical inverter-spwm stress-set --input examples/inverter-100kw-spwm.json --output stress-inverter/set/stress-set.json
+          aipe-core validate stress-inverter/*.json stress-inverter/set/*.json
 
   full:
     name: all tests with ngspice (Python ${{ matrix.python-version }})
@@ -96,6 +103,30 @@ jobs:
             echo
             echo "</details>"
           } >> "$GITHUB_STEP_SUMMARY"
+      - name: Switched inverter model against the executed ngspice run, 100 kW and 10 kW (differences and run time printed)
+        run: |
+          set -o pipefail  # exit code 0: valid steady state and every quantity inside its tolerance
+          for point in 100kw 10kw; do
+            start=$(date +%s.%N)
+            aipe-electrical inverter-sim crosscheck --point "$point" --out "ci-inverter-$point" | tee "inverter-crosscheck-$point.txt"
+            wall=$(python -c "import sys, time; print(f'{time.time() - float(sys.argv[1]):.1f}')" "$start")
+            aipe-core validate "ci-inverter-$point/stress-analytical.json" "ci-inverter-$point/stress-simulated.json"
+            {
+              echo "### Three-phase inverter, sine-triangle PWM: switched model against ngspice ($point)"
+              echo
+              cat "ci-inverter-$point/crosscheck.md"
+              echo
+              echo "Wall time of the whole cross-check command on this runner: $wall s."
+              echo
+              echo "<details><summary>Component Stress of both models, per slot</summary>"
+              echo
+              cat "ci-inverter-$point/stress-comparison.md"
+              echo
+              echo "</details>"
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "inverter $point: cross-check wall time $wall s"
+          done
       - name: Executed Level 2 DAB run with the specification recorded by AIPE-Workflows
         run: |
           aipe-electrical dab-sim run --spec tests/data/dab-10kw-level2-spec.json --out ci-dab-level2
@@ -116,5 +147,10 @@ jobs:
             ci-dab-level2/*.json
             ci-dab-level2/*.cir
             ci-dab-level2/*.log
+            ci-inverter-*/crosscheck.json
+            ci-inverter-*/*.md
+            ci-inverter-*/run/*.json
+            ci-inverter-*/run/*.cir
+            ci-inverter-*/run/*.log
             pytest-*.xml
           if-no-files-found: ignore

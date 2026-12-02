@@ -112,6 +112,7 @@ def test_scalars_are_per_slot_with_the_class_stress_shifted():
         "per_switching_period": 1.0,
         "current_mean": 10.0,
         "voltage_mean": 400.0,
+        "hard_current_abs_mean": 10.0,
         "commutation": ["hard"],
     }
     assert scalars["magnetics"]["magnetic.l"]["flux_linkage_peak_to_peak"] == pytest.approx(2e-3)
