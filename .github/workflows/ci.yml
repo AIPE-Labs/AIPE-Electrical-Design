@@ -47,6 +47,28 @@ jobs:
           aipe-electrical inverter-spwm stress-set --input examples/inverter-100kw-spwm.json --output stress-inverter/set/stress-set.json
           aipe-core validate stress-inverter/*.json stress-inverter/set/*.json
 
+  manifest:
+    name: aipe.yaml passes the AIPE-Registry validator (alone and together with AIPE-Core's manifest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: AIPE-Labs/AIPE-Registry
+          ref: v0.2.1
+          path: .registry
+      - uses: actions/checkout@v4
+        with:
+          repository: AIPE-Labs/AIPE-Core
+          ref: v0.2.1  # the release the core extra pins
+          path: .core
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r .registry/requirements-dev.txt
+      - run: python .registry/scripts/validate.py aipe.yaml
+      - run: python .registry/scripts/validate.py .core/aipe.yaml aipe.yaml
+
   full:
     name: all tests with ngspice (Python ${{ matrix.python-version }})
     runs-on: ubuntu-latest
