@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- CI validates `aipe.yaml` with the AIPE-Registry validator (v0.2.1), alone and together with the manifest
+  of AIPE-Core 0.2.1. The manifest released with 0.5.0 passes both without diagnostics.
+
 ## 0.5.0 — 2026-12-02
 
 A second topology unit: the three-phase two-level inverter with sine-triangle PWM, with the same parts as
