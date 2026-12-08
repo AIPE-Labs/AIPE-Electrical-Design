@@ -29,10 +29,22 @@ The simulation and control code came from AIPE-Simulation-Skills 0.2.1 in v0.3.0
 
 ## Installation
 
+To use the package (one line, then a check that needs no file, no network and no ngspice):
+
+```bash
+python -m pip install "aipe-electrical[sim,core] @ git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.6.0"
+aipe-electrical self-test           # exit 0: both analytical models reproduce their stored results
+aipe-electrical dab-sps analyse --v1 800 --v2 400 --turns-ratio-np-ns 2 --f-sw 100e3 --l-series-total 35e-6 --power 10000
+```
+
+The self-test says in its output what a pass shows and what it does not: it does not show that ngspice is installed or that a circuit simulation agrees with the models. ngspice is needed only for `dab-sim run` and `crosscheck`, `dab-control verify` and `inverter-sim run` and `crosscheck`; check it with `aipe-electrical ngspice doctor` and the cross-check commands.
+
+To work on the package:
+
 ```bash
 pip install -e ".[dev]"             # analytical models and their commands: standard library only
 pip install -e ".[dev,sim,plot]"    # plus simulation, waveform analysis, control design (numpy, h5py, PyYAML, matplotlib)
-pip install -e ".[dev,core]"        # plus Component Stress output (aipe-core 0.2.1 from GitHub)
+pip install -e ".[dev,core]"        # plus Component Stress output (aipe-core 0.2.x from PyPI)
 sudo apt-get install ngspice        # the solver, for executed simulations (Windows: set AIPE_NGSPICE or AIPE_TOOLS_DIR)
 python -m pytest
 ```
@@ -106,7 +118,7 @@ A further topology is one more sub-package under `topologies/` with the same par
 
 ## Project Information
 
-- Version: 0.5.0 (`aipe_electrical.__version__`)
+- Version: 0.6.0 (`aipe_electrical.__version__`)
 - Status: Alpha
 - Developer: Fulong Li
 - Organisation: Spirit Connect / AIPE Labs

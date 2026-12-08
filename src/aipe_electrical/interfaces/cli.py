@@ -199,6 +199,13 @@ def build_parser() -> argparse.ArgumentParser:
     _add_io(buck)
     _add_flags(buck, _BUCK_LOSSES)
 
+    self_test = commands.add_parser(
+        "self-test",
+        help="check the installed package: analytical results of both topologies against stored values "
+        "(no file, no network, no ngspice needed)",
+    )
+    self_test.add_argument("--output", type=Path, help="write the JSON report to this file instead of stdout")
+
     sim_cli.add_commands(commands)
     return parser
 
@@ -251,8 +258,15 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if hasattr(args, "sim_func"):
         return sim_cli.run(args)
+    status = 0
     try:
-        result = _run(args)
+        if args.command == "self-test":
+            from aipe_electrical.selftest import run_self_test
+
+            result = run_self_test()
+            status = 0 if result["passed"] else 1
+        else:
+            result = _run(args)
     except (ValueError, OSError, json.JSONDecodeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
@@ -262,7 +276,7 @@ def main(argv: list[str] | None = None) -> int:
         Path(args.output).write_text(text + "\n", encoding="utf-8")
     else:
         print(text)
-    return 0
+    return status
 
 
 if __name__ == "__main__":  # pragma: no cover

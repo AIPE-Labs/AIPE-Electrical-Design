@@ -1,9 +1,36 @@
 # Changelog
 
-## Unreleased
+## 0.6.0 — 2026-12-08
 
-- CI validates `aipe.yaml` with the AIPE-Registry validator (v0.2.1), alone and together with the manifest
-  of AIPE-Core 0.2.1. The manifest released with 0.5.0 passes both without diagnostics.
+The package can be installed with one line and checked with one command, and its manifest says so in the
+form AIPE-Registry 0.3 prints for agents. No model and no existing output changed.
+
+**Why 0.6.0:** one new public command (`self-test`). Nothing was removed.
+
+### Added
+
+- `aipe-electrical self-test` (`aipe_electrical.selftest.run_self_test`): recomputes the 10 kW dual active
+  bridge point and the 100 kW inverter point and compares five quantities each with stored values (relative
+  tolerance 1e-9); with aipe-core installed it also passes both Component Stress documents through
+  AIPE-Core's validator. No file, no network, no ngspice; standard library only. Exit status 1 if a check
+  fails. The report states what a pass shows and what it does not: it does not show that ngspice is installed
+  or that a circuit simulation agrees with the models (that is `ngspice doctor` and the cross-check commands).
+  Whether an ngspice executable is found is reported for information and never makes it fail.
+- `aipe.yaml`: `quickstart` (install line, what it cannot bring, `self_test`, `first_command`, a
+  documentation entry point) and five `tasks` with their usual next steps (AIPE-Registry 0.3).
+- CI job `quickstart`: builds the wheel, installs it with the `sim` and `core` extras into a clean
+  environment and runs the manifest's `self_test` and `first_command`, as written there, from an empty
+  directory on a runner without ngspice. It fails if the install line does not name the package version.
+
+### Changed
+
+- The `core` extra installs aipe-core from PyPI (`aipe-core[validation]>=0.2.2,<0.3`) instead of from a Git
+  tag. The 0.2 schemas are unchanged since 0.2.0. With this the package has no direct-URL dependency, so
+  `"aipe-electrical[sim,core] @ git+https://...@v0.6.0"` installs in one line.
+- CI validates `aipe.yaml` with the AIPE-Registry validator (added after 0.5.0 at Registry v0.2.1, now
+  v0.3.0) together with the manifest of AIPE-Core 0.2.2 and the Registry's snapshots of the repositories the
+  tasks name as next steps. The validator needs those manifests to know the ids; what it reports about files
+  of those other repositories is printed and not checked here.
 
 ## 0.5.0 — 2026-12-02
 

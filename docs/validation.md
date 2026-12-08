@@ -4,6 +4,14 @@ What has actually been executed, where, and how to repeat it. Newest first. Unle
 "analytical" is the lossless SPS model (`aipe_electrical.topologies.dab.sps`), "simulated" an executed
 ngspice run of the generated switching circuit. Nothing here is a comparison with another simulator or with a measurement; none exists yet.
 
+## v0.6.0 (2026-12-08): one-line installation and self-test
+
+What `aipe-electrical self-test` checks, and what it does not: it recomputes ten analytical quantities of the
+two reference points (10 kW DAB, 100 kW inverter) and compares them with stored values; with aipe-core it
+validates both Component Stress documents. It runs no solver. A wrong stored value was caught while writing
+it: the DAB series RMS current is `100/7 * sqrt(11/12)` = 13.67753 A (the current is flat for 7/8 of the half
+period and a ramp for 1/8), and a value typed from memory, 13.67749 A, failed the check.
+
 ## v0.5.0 (2026-12-02): three-phase two-level inverter, second topology unit
 
 Questions: does the switched analytical model of the inverter reproduce AIPE-Core's 100 kW fixture, does an
