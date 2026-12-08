@@ -28,9 +28,8 @@ form AIPE-Registry 0.3 prints for agents. No model and no existing output change
   tag. The 0.2 schemas are unchanged since 0.2.0. With this the package has no direct-URL dependency, so
   `"aipe-electrical[sim,core] @ git+https://...@v0.6.0"` installs in one line.
 - CI validates `aipe.yaml` with the AIPE-Registry validator (added after 0.5.0 at Registry v0.2.1, now
-  v0.3.0) together with the manifest of AIPE-Core 0.2.2 and the Registry's snapshots of the repositories the
-  tasks name as next steps. The validator needs those manifests to know the ids; what it reports about files
-  of those other repositories is printed and not checked here.
+  v0.3.1), alone and together with the manifest of AIPE-Core 0.2.2. From v0.3.1 the validator accepts a
+  next-step id that the pinned Registry indexes.
 
 ## 0.5.0 — 2026-12-02
 

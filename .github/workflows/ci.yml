@@ -55,7 +55,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: AIPE-Labs/AIPE-Registry
-          ref: v0.3.0
+          ref: v0.3.1
           path: .registry
       - uses: actions/checkout@v4
         with:
@@ -66,28 +66,9 @@ jobs:
         with:
           python-version: "3.12"
       - run: python -m pip install -r .registry/requirements-dev.txt
-      - name: Validate aipe.yaml with AIPE-Core's manifest and the Registry's snapshots of the next-step repositories
-        # tasks[].next names other Registry ids, so the explicit set must contain them. Their manifests come from
-        # the Registry's snapshots; the validator then reports that the files those snapshots list are not here
-        # (documentation_drift and the like, under the other repository's id). Those are not about this
-        # manifest: the job fails on any diagnostic that carries this repository's id, and prints the rest.
-        run: |
-          python - <<'PY'
-          import collections, json, subprocess, sys, yaml
-
-          manifest = yaml.safe_load(open("aipe.yaml"))
-          ident = manifest["id"]
-          others = sorted({target for task in manifest.get("tasks", []) for target in task.get("next", [])})
-          files = [".core/aipe.yaml", "aipe.yaml"] + [f".registry/sources/snapshots/{name}.yaml" for name in others]
-          done = subprocess.run([sys.executable, ".registry/scripts/validate.py", *files], capture_output=True, text=True)
-          report = json.loads(done.stdout)
-          assert report["manifest_count"] == len(files), report
-          ours = [d for d in report["diagnostics"] if d["id"] in (ident, "aipe.core")]
-          rest = collections.Counter((d["id"], d["code"]) for d in report["diagnostics"] if d not in ours)
-          print(f"validated {ident} with {len(files) - 1} other manifests; diagnostics about them (not checked here): {dict(rest)}")
-          print(json.dumps(ours, indent=2))
-          assert not ours, "the Registry validator reports a problem with this manifest"
-          PY
+      # tasks[].next names downstream Registry ids; the validator accepts an id the pinned Registry indexes (from v0.3.1).
+      - run: python .registry/scripts/validate.py aipe.yaml
+      - run: python .registry/scripts/validate.py .core/aipe.yaml aipe.yaml
 
   quickstart:
     name: the manifest's quickstart works from the built wheel, in an empty directory, without ngspice
