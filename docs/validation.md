@@ -12,6 +12,20 @@ validates both Component Stress documents. It runs no solver. A wrong stored val
 it: the DAB series RMS current is `100/7 * sqrt(11/12)` = 13.67753 A (the current is flat for 7/8 of the half
 period and a ramp for 1/8), and a value typed from memory, 13.67749 A, failed the check.
 
+Executed on 2026-12-08 in the development container (Linux x86_64, Python 3.13), in a new virtual
+environment and an empty directory, with the install line of `aipe.yaml` pointed at the release branch
+(the tag does not exist before the release; repeated from the tag afterwards):
+
+| step | result | time |
+| --- | --- | ---: |
+| `python -m pip install "aipe-electrical[sim,core] @ git+https://...@<branch>"` | installed 0.6.0 with numpy, h5py, PyYAML, aipe-core 0.2.2 from PyPI | 5.5 s (warm package cache) |
+| `aipe-electrical self-test` | exit 0; three checks passed, Component Stress not skipped | 1.5 s |
+| `aipe-electrical dab-sps analyse --v1 800 --v2 400 --turns-ratio-np-ns 2 --f-sw 100e3 --l-series-total 35e-6 --power 10000` | exit 0; 10 000 W, 13.6775 A RMS | 0.05 s |
+
+The directory was still empty afterwards. This container has ngspice, and the self-test reported it as found;
+the run without ngspice is the CI job `quickstart`, which installs the built wheel on a runner that has none
+and runs the two commands as the manifest writes them.
+
 ## v0.5.0 (2026-12-02): three-phase two-level inverter, second topology unit
 
 Questions: does the switched analytical model of the inverter reproduce AIPE-Core's 100 kW fixture, does an
