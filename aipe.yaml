@@ -97,10 +97,36 @@ outputs:
       input-sag scenarios); no firmware and no controller hardware involved.
   - name: dcdc-ccm-design
     description: Duty cycle, inductances, capacitances and inductor current stresses of the small-ripple CCM model.
-dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib), core (aipe-core 0.2.1)
-# The Component Stress output is built with AIPE-Core 0.2.1 (contract 0.2). This package writes no engineering-state
+dependencies: []  # runtime Python dependencies are optional extras: sim (numpy, h5py, PyYAML), plot (matplotlib), core (aipe-core 0.2.x from PyPI, at least 0.2.2)
+# The Component Stress output is built with AIPE-Core 0.2.x (contract 0.2). This package writes no engineering-state
 # documents; AIPE-Workflows maps its reports into them.
 compatibility: {core: 0.2.x, engineering_state: 0.2.x, integration: mapped}
+# How to start (AIPE-Registry 0.3). Every command below was run in a fresh environment and an empty
+# directory without ngspice; CI repeats self_test and first_command from the built wheel on every push.
+quickstart:
+  install: 'python -m pip install "aipe-electrical[sim,core] @ git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.6.0"'
+  requires:
+    - python>=3.10
+    - git (the package is installed from its release tag, not from PyPI)
+    - ngspice, only for dab-sim run and crosscheck, dab-control verify and inverter-sim run and crosscheck
+  self_test: aipe-electrical self-test
+  first_command: aipe-electrical dab-sps analyse --v1 800 --v2 400 --turns-ratio-np-ns 2 --f-sw 100e3 --l-series-total 35e-6 --power 10000
+  entry_points:
+    - {kind: documentation, url: 'https://github.com/AIPE-Labs/AIPE-Electrical-Design/blob/v0.6.0/AGENTS.md'}
+tasks:
+  - task: Compute the operating point, current stresses and waveforms of a dual-active-bridge converter with single-phase-shift modulation
+    capability: dab-sps-analysis
+    next: [aipe.semiconductor-database, aipe.magnetics-design]
+  - task: Compute the operating point, switch and DC-link currents of a three-phase two-level inverter with sine-triangle PWM
+    capability: three-phase-inverter-spwm-analysis
+    next: [aipe.semiconductor-database, aipe.magnetics-design]
+  - task: Produce the Component Stress documents and sets that device, magnetics, capacitor and thermal design consume
+    capability: component-stress-production
+    next: [aipe.semiconductor-database, aipe.magnetics-design, aipe.thermal-design]
+  - task: Cross-check an analytical converter model against an executed ngspice circuit simulation, with the differences reported
+    capability: switching-circuit-simulation
+  - task: Design a converter's digital control loop on the averaged plant and check its stability margins
+    capability: averaged-control-analysis
 tools:
   - id: python
     name: Python
@@ -173,6 +199,7 @@ validation:
     - tests/test_pareto.py
     - tests/test_json_io.py
     - tests/test_cli.py
+    - tests/test_selftest.py
     - .github/workflows/ci.yml
   limitations:
     - >-

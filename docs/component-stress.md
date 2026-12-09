@@ -4,11 +4,11 @@ A Component Stress document is what a circuit-level model hands to component-lev
 magnetics, capacitors, thermal) for one operating point: for every switch position the conduction intervals
 and the time-ordered switching events, for every magnetic component the winding currents and the flux-linkage
 excitation, for every capacitor the current. The contract, its schema and the typed objects are AIPE-Core's
-([component-stress.md](https://github.com/AIPE-Labs/AIPE-Core/blob/v0.2.1/docs/component-stress.md)); this
+([component-stress.md](https://github.com/AIPE-Labs/AIPE-Core/blob/v0.2.2/docs/component-stress.md)); this
 repository produces the documents. It builds Core's typed objects and writes them with Core's writer; no
 document dictionary is assembled here.
 
-Needs the `core` extra: `pip install "aipe-electrical[core]"` (aipe-core 0.2.1 with its checker). The analytical
+Needs the `core` extra: `pip install "aipe-electrical[core]"` (aipe-core 0.2.x from PyPI, at least 0.2.2, with its checker). The analytical
 producer needs nothing else; the reduction of a simulation also needs `sim`.
 
 ## Three producers for the dual active bridge

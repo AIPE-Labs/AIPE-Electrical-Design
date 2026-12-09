@@ -14,10 +14,22 @@ reading the source. There are two groups of commands:
   are described under [Component Stress](#component-stress).
 
 ```bash
-pip install "git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.5.0"            # analytical only
-pip install "aipe-electrical[sim,plot,core] @ git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.5.0"
+python -m pip install "aipe-electrical[sim,core] @ git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.6.0"
+aipe-electrical self-test      # exit 0 when the installation computes what the release computed
 aipe-electrical --version
 ```
+
+Without the extras (`pip install "git+https://github.com/AIPE-Labs/AIPE-Electrical-Design@v0.6.0"`) the
+analytical commands and the self-test work on the standard library alone; add `plot` for figures.
+
+`aipe-electrical self-test [--output F]` needs no file, no network and no ngspice. It recomputes the 10 kW
+dual-active-bridge point and the 100 kW inverter point and compares them with stored values (relative
+tolerance 1e-9); with the `core` extra it also passes both Component Stress documents through AIPE-Core's
+validator. It prints a JSON report: `passed`, `checks[]` (each with `passed` and its `quantities`),
+`environment` (`extras`, and `ngspice.found` for information only), `a_pass_shows`,
+`a_pass_does_not_show`. Exit status 0 when every check passed, 1 otherwise. A pass does **not** show that
+ngspice is installed or that a circuit simulation agrees with the models: use `ngspice doctor`,
+`dab-sim crosscheck` and `inverter-sim crosscheck` for that.
 
 ## Contract of the analytical commands
 
@@ -147,7 +159,7 @@ centre of the primary positive half-cycle (`origin="centre"` in the analytical f
 
 ## Component Stress
 
-Need `pip install "aipe-electrical[core]"` (aipe-core 0.2.1; `dab-sim stress` also needs `sim`).
+Need `pip install "aipe-electrical[core]"` (aipe-core 0.2.x from PyPI; `dab-sim stress` also needs `sim`).
 The output is an AIPE-Core 0.2 document, validated with Core's checker before it is written and
 serialised by Core (`--output`/`--out` to a file, otherwise stdout). Exit status: `0` written;
 `1` with `error: ...` on stderr when the inputs are rejected, the run is not a valid steady

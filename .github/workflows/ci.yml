@@ -55,19 +55,57 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: AIPE-Labs/AIPE-Registry
-          ref: v0.2.1
+          ref: v0.3.1
           path: .registry
       - uses: actions/checkout@v4
         with:
           repository: AIPE-Labs/AIPE-Core
-          ref: v0.2.1  # the release the core extra pins
+          ref: v0.2.2  # the current release of the 0.2 line the core extra installs from PyPI
           path: .core
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
       - run: python -m pip install -r .registry/requirements-dev.txt
+      # tasks[].next names downstream Registry ids; the validator accepts an id the pinned Registry indexes (from v0.3.1).
       - run: python .registry/scripts/validate.py aipe.yaml
       - run: python .registry/scripts/validate.py .core/aipe.yaml aipe.yaml
+
+  quickstart:
+    name: the manifest's quickstart works from the built wheel, in an empty directory, without ngspice
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Build the wheel and install it with the extras of the manifest's install line into a clean environment
+        run: |
+          python -m pip install build
+          python -m build --wheel
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install "$(ls dist/*.whl)[sim,core]"
+      - name: self_test and first_command of aipe.yaml, as written there
+        run: |
+          cp aipe.yaml "$RUNNER_TEMP/manifest.yaml"
+          mkdir "$RUNNER_TEMP/empty" && cd "$RUNNER_TEMP/empty"
+          export PATH="$RUNNER_TEMP/venv/bin:$PATH"
+          if command -v ngspice; then echo "ngspice is present on this runner; the commands below do not use it"; fi
+          python - <<'PY'
+          import os, shlex, subprocess, time, yaml
+
+          quickstart = yaml.safe_load(open(os.path.join(os.environ["RUNNER_TEMP"], "manifest.yaml")))["quickstart"]
+          import aipe_electrical
+
+          assert "site-packages" in aipe_electrical.__file__, aipe_electrical.__file__
+          assert f"@v{aipe_electrical.__version__}" in quickstart["install"], "the install line must name this version"
+          assert os.listdir(".") == []
+          for key in ("self_test", "first_command"):
+              started = time.time()
+              done = subprocess.run(shlex.split(quickstart[key]), capture_output=True, text=True)
+              print(f"{key}: exit {done.returncode} in {time.time() - started:.1f} s: {quickstart[key]}")
+              assert done.returncode == 0, done.stdout + done.stderr
+          PY
+          aipe-electrical self-test | tail -4
 
   full:
     name: all tests with ngspice (Python ${{ matrix.python-version }})
